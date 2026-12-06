@@ -10,6 +10,9 @@ public sealed class RefreshTokenRepository(AppDbContext context) : IRefreshToken
     public Task<RefreshToken?> GetTrackedWithUserByHashAsync(string tokenHash, CancellationToken cancellationToken = default)
         => context.RefreshTokens
             .Include(rt => rt.User)
+                .ThenInclude(u => u.Department)
+            .Include(rt => rt.User)
+                .ThenInclude(u => u.Line)
             .FirstOrDefaultAsync(rt => rt.TokenHash == tokenHash, cancellationToken);
 
     public async Task AddAsync(RefreshToken refreshToken, CancellationToken cancellationToken = default)
@@ -29,6 +32,13 @@ public sealed class RefreshTokenRepository(AppDbContext context) : IRefreshToken
 
     public Task RevokeAsync(RefreshToken token, CancellationToken cancellationToken = default)
         => context.SaveChangesAsync(cancellationToken);
+
+    public Task<int> RevokeByHashAsync(string tokenHash, DateTime revokedAtUtc, CancellationToken cancellationToken = default)
+        => context.RefreshTokens
+            .Where(rt => rt.TokenHash == tokenHash && rt.RevokedAt == null)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(rt => rt.RevokedAt, revokedAtUtc),
+                cancellationToken);
 
     public Task RevokeAllActiveByUserIdAsync(int userId, DateTime utcNow, CancellationToken cancellationToken = default)
         => context.RefreshTokens

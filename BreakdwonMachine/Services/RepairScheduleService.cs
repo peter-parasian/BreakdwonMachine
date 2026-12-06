@@ -176,21 +176,30 @@ public sealed class RepairScheduleService(
         var isInitialPendingRejection = schedule.ApprovalStatus is null &&
             string.Equals(machineStatus, MachineStatuses.Pending, StringComparison.Ordinal);
 
-        var hasPendingOrApprovedKyt = schedule.KYTReports.Any(k => k.ApprovalStatus != false);
-        var hasRejectedKyt = schedule.KYTReports.Any(k => k.ApprovalStatus == false);
-        var isRejectionAfterKytRejected = schedule.ApprovalStatus == true &&
-            string.Equals(machineStatus, MachineStatuses.Pemeriksaan, StringComparison.Ordinal) &&
-            !hasPendingOrApprovedKyt &&
-            hasRejectedKyt;
-
-        if (!isInitialPendingRejection && !isRejectionAfterKytRejected)
+        if (!isInitialPendingRejection)
         {
-            if (schedule.ApprovalStatus == true && hasPendingOrApprovedKyt)
+            if (schedule.ApprovalStatus != true)
             {
-                throw new ValidationException("Jadwal perbaikan tidak dapat ditolak karena form KYT sedang ditinjau atau sudah disetujui.");
+                throw new ValidationException($"Jadwal perbaikan hanya dapat ditolak saat mesin berstatus {MachineStatuses.Pending} atau setelah form KYT ditolak pada status {MachineStatuses.Pemeriksaan}.");
             }
 
-            throw new ValidationException($"Jadwal perbaikan hanya dapat ditolak saat mesin berstatus {MachineStatuses.Pending} atau setelah form KYT ditolak pada status {MachineStatuses.Pemeriksaan}.");
+            var (hasPendingOrApprovedKyt, hasRejectedKyt) =
+                await repairScheduleRepository.GetKytStatusSummaryAsync(schedule.ScheduleId, cancellationToken);
+
+            var isRejectionAfterKytRejected =
+                string.Equals(machineStatus, MachineStatuses.Pemeriksaan, StringComparison.Ordinal) &&
+                !hasPendingOrApprovedKyt &&
+                hasRejectedKyt;
+
+            if (!isRejectionAfterKytRejected)
+            {
+                if (hasPendingOrApprovedKyt)
+                {
+                    throw new ValidationException("Jadwal perbaikan tidak dapat ditolak karena form KYT sedang ditinjau atau sudah disetujui.");
+                }
+
+                throw new ValidationException($"Jadwal perbaikan hanya dapat ditolak saat mesin berstatus {MachineStatuses.Pending} atau setelah form KYT ditolak pada status {MachineStatuses.Pemeriksaan}.");
+            }
         }
 
         var now = DateTime.UtcNow;

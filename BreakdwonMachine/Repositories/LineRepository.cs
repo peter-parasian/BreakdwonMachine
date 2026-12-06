@@ -16,7 +16,7 @@ public sealed class LineRepository(AppDbContext context) : ILineRepository
     private const int SqlUniqueConstraintError = 2627;
     private const int SqlForeignKeyError = 547;
 
-    public async Task<PagedResponse<LineResponse>> GetPagedAsync(
+    public Task<PagedResponse<LineResponse>> GetPagedAsync(
         LineFilterRequest filter,
         CancellationToken cancellationToken = default)
     {
@@ -33,22 +33,15 @@ public sealed class LineRepository(AppDbContext context) : ILineRepository
             query = query.Where(l => l.Name.Contains(term) || l.Department.Name.Contains(term));
         }
 
-        var totalItems = await query.CountAsync(cancellationToken);
         var orderedQuery = ApplySorting(query, filter.SortBy, filter.SortDirection);
 
-        var items = await orderedQuery
-            .Skip((filter.Page - 1) * filter.PageSize)
-            .Take(filter.PageSize)
-            .Select(LineMappings.ToResponseExpression)
-            .ToListAsync(cancellationToken);
-
-        return new PagedResponse<LineResponse>
-        {
-            Items = items,
-            Page = filter.Page,
-            PageSize = filter.PageSize,
-            TotalItems = totalItems
-        };
+        return OffsetPaging.ExecuteAsync(
+            query,
+            orderedQuery,
+            filter.Page,
+            filter.PageSize,
+            LineMappings.ToResponseExpression,
+            cancellationToken);
     }
 
     public Task<LineResponse?> GetByIdAsync(int id, CancellationToken cancellationToken = default)

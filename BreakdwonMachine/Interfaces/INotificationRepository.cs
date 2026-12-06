@@ -1,5 +1,4 @@
 ﻿using BreakdwonMachine.Dtos.Notifications;
-using BreakdwonMachine.Entities;
 using BreakdwonMachine.Services;
 
 namespace BreakdwonMachine.Interfaces;
@@ -16,12 +15,16 @@ public interface INotificationRepository
 
     Task<int> GetUnreadCountAsync(int recipientUserId, CancellationToken cancellationToken = default);
 
-    Task<Notification?> GetTrackedByIdAndRecipientAsync(
+    Task<int> MarkAsReadAsync(
+        int id,
+        int recipientUserId,
+        DateTime readAtUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> ExistsByIdAndRecipientAsync(
         int id,
         int recipientUserId,
         CancellationToken cancellationToken = default);
-
-    Task SaveAsync(CancellationToken cancellationToken = default);
 
     Task<int> MarkAllAsReadAsync(
         int recipientUserId,

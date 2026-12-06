@@ -19,6 +19,10 @@ public interface IRepairScheduleRepository
 
     Task<RepairSchedule?> GetTrackedWithReportAndMachineByIdAsync(int id, CancellationToken cancellationToken = default);
 
+    Task<(bool HasPendingOrApproved, bool HasRejected)> GetKytStatusSummaryAsync(
+        int scheduleId,
+        CancellationToken cancellationToken = default);
+
     Task<bool> HasPendingOrApprovedScheduleAsync(int reportId, CancellationToken cancellationToken = default);
 
     Task AddAndMarkMachinePendingAsync(

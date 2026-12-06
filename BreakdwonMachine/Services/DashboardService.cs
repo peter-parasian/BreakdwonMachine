@@ -83,8 +83,7 @@ public sealed class DashboardService(
     {
         var limit = top ?? _options.MaxLines;
         var window = windowCalculator.CreateWindow(period, DateTime.UtcNow);
-        var total = await dashboardRepository.GetTotalBreakdownsAsync(window.FromUtc, window.ToUtc, cancellationToken);
-        var rows = await dashboardRepository.GetTopBreakdownByLineRowsAsync(
+        var (total, rows) = await dashboardRepository.GetBreakdownByLineAsync(
             window.FromUtc,
             window.ToUtc,
             limit,

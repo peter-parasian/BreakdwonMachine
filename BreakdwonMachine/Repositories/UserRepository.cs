@@ -16,38 +16,23 @@ public sealed class UserRepository(AppDbContext context) : IUserRepository
     private const int SqlUniqueConstraintError = 2627;
     private const int SqlForeignKeyError = 547;
 
-    private static readonly string[] RepairCompletionRecipientRoles =
-    [
-        UserRoles.ManagerProduction,
-        UserRoles.LeaderMaintenance,
-        UserRoles.ManagerMaintenance
-    ];
-
-    public async Task<PagedResponse<UserResponse>> GetPagedAsync(
+    public Task<PagedResponse<UserResponse>> GetPagedAsync(
         UserFilterRequest filter,
         CancellationToken cancellationToken = default)
     {
         var query = ApplyFiltering(context.Users.AsNoTracking(), filter);
-
-        var totalItems = await query.CountAsync(cancellationToken);
         var orderedQuery = ApplySorting(query, filter.SortBy, filter.SortDirection);
 
-        var items = await orderedQuery
-            .Skip((filter.Page - 1) * filter.PageSize)
-            .Take(filter.PageSize)
-            .Select(UserMappings.ToResponseExpression)
-            .ToListAsync(cancellationToken);
-
-        return new PagedResponse<UserResponse>
-        {
-            Items = items,
-            Page = filter.Page,
-            PageSize = filter.PageSize,
-            TotalItems = totalItems
-        };
+        return OffsetPaging.ExecuteAsync(
+            query,
+            orderedQuery,
+            filter.Page,
+            filter.PageSize,
+            UserMappings.ToResponseExpression,
+            cancellationToken);
     }
 
-    public async Task<PagedResponse<TechnicianResponse>> GetTechniciansPagedAsync(
+    public Task<PagedResponse<TechnicianResponse>> GetTechniciansPagedAsync(
         TechnicianFilterRequest filter,
         CancellationToken cancellationToken = default)
     {
@@ -66,22 +51,15 @@ public sealed class UserRepository(AppDbContext context) : IUserRepository
             query = query.Where(u => u.Name.Contains(term));
         }
 
-        var totalItems = await query.CountAsync(cancellationToken);
         var orderedQuery = ApplyTechnicianSorting(query, filter.SortBy, filter.SortDirection);
 
-        var items = await orderedQuery
-            .Skip((filter.Page - 1) * filter.PageSize)
-            .Take(filter.PageSize)
-            .Select(UserMappings.ToTechnicianResponseExpression)
-            .ToListAsync(cancellationToken);
-
-        return new PagedResponse<TechnicianResponse>
-        {
-            Items = items,
-            Page = filter.Page,
-            PageSize = filter.PageSize,
-            TotalItems = totalItems
-        };
+        return OffsetPaging.ExecuteAsync(
+            query,
+            orderedQuery,
+            filter.Page,
+            filter.PageSize,
+            UserMappings.ToTechnicianResponseExpression,
+            cancellationToken);
     }
 
     public Task<UserResponse?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
@@ -113,7 +91,10 @@ public sealed class UserRepository(AppDbContext context) : IUserRepository
         => context.Users.FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
 
     public Task<User?> GetTrackedByUserNameAsync(string userName, CancellationToken cancellationToken = default)
-        => context.Users.FirstOrDefaultAsync(u => u.UserName == userName, cancellationToken);
+        => context.Users
+            .Include(u => u.Department)
+            .Include(u => u.Line)
+            .FirstOrDefaultAsync(u => u.UserName == userName, cancellationToken);
 
     public Task<bool> ExistsByUserNameAsync(string userName, CancellationToken cancellationToken = default)
         => context.Users.AsNoTracking().AnyAsync(u => u.UserName == userName, cancellationToken);
@@ -130,7 +111,9 @@ public sealed class UserRepository(AppDbContext context) : IUserRepository
             .AsNoTracking()
             .Where(u => u.IsVerified &&
                         u.DepartmentId == departmentId &&
-                        RepairCompletionRecipientRoles.Contains(u.Role))
+                        (u.Role == UserRoles.ManagerProduction ||
+                         u.Role == UserRoles.LeaderMaintenance ||
+                         u.Role == UserRoles.ManagerMaintenance))
             .Select(u => u.Id)
             .ToListAsync(cancellationToken);
 
@@ -151,19 +134,23 @@ public sealed class UserRepository(AppDbContext context) : IUserRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default)
     {
-        if (revokeAllTokens)
+        if (!revokeAllTokens)
         {
-            var activeTokens = await context.RefreshTokens
-                .Where(rt => rt.UserId == user.Id && rt.RevokedAt == null && rt.ExpiresAt > utcNow)
-                .ToListAsync(cancellationToken);
-
-            foreach (var token in activeTokens)
-            {
-                token.RevokedAt = utcNow;
-            }
+            await SaveChangesWithConflictHandlingAsync("Gagal memperbarui status verifikasi pengguna.", cancellationToken);
+            return;
         }
 
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
         await SaveChangesWithConflictHandlingAsync("Gagal memperbarui status verifikasi pengguna.", cancellationToken);
+
+        await context.RefreshTokens
+            .Where(rt => rt.UserId == user.Id && rt.RevokedAt == null && rt.ExpiresAt > utcNow)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(rt => rt.RevokedAt, utcNow),
+                cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task DeleteAsync(User user, CancellationToken cancellationToken = default)

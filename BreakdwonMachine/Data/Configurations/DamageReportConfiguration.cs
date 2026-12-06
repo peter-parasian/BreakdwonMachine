@@ -43,8 +43,6 @@ public sealed class DamageReportConfiguration : IEntityTypeConfiguration<DamageR
             .IsRequired()
             .HasMaxLength(1000);
 
-        builder.HasIndex(dr => dr.MachineId);
-        builder.HasIndex(dr => dr.DepartmentId);
         builder.HasIndex(dr => dr.LineId);
         builder.HasIndex(dr => dr.ReportedById);
         builder.HasIndex(dr => dr.Status);
@@ -53,6 +51,8 @@ public sealed class DamageReportConfiguration : IEntityTypeConfiguration<DamageR
         builder.HasIndex(dr => new { dr.MachineId, dr.ReportedAt });
         builder.HasIndex(dr => new { dr.DepartmentId, dr.ReportedAt });
         builder.HasIndex(dr => new { dr.DepartmentId, dr.LineId, dr.ReportedAt });
+        builder.HasIndex(dr => dr.MachineId, "IX_DamageReports_machine_id_Open")
+            .HasFilter("[status] IS NULL");
 
         builder.HasOne(dr => dr.Machine)
             .WithMany()

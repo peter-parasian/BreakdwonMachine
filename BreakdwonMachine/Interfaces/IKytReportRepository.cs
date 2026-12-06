@@ -16,9 +16,13 @@ public interface IKytReportRepository
 
     Task<KytReportResponse?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
 
-    Task<KYTReport?> GetTrackedWithFullGraphByIdAsync(int id, CancellationToken cancellationToken = default);
+    Task<KYTReport?> GetTrackedWithScheduleAndMachineByIdAsync(int id, CancellationToken cancellationToken = default);
+
+    Task<KYTReport?> GetTrackedWithTechniciansAndMachineByIdAsync(int id, CancellationToken cancellationToken = default);
 
     Task<bool> ExistsForScheduleAsync(int scheduleId, CancellationToken cancellationToken = default);
+
+    Task<bool> HasOtherForScheduleAsync(int scheduleId, int excludeKytId, CancellationToken cancellationToken = default);
 
     Task AddAndApproveScheduleAsync(
         KYTReport kytReport,

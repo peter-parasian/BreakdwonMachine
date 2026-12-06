@@ -21,15 +21,64 @@ public sealed class MachineRepository(AppDbContext context) : IMachineRepository
         CancellationToken cancellationToken = default)
     {
         var query = ApplyFiltering(context.Machines.AsNoTracking(), filter);
-
-        var totalItems = await query.CountAsync(cancellationToken);
         var orderedQuery = ApplySorting(query, filter.SortBy, filter.SortDirection);
 
-        var items = await orderedQuery
-            .Skip((filter.Page - 1) * filter.PageSize)
-            .Take(filter.PageSize)
-            .Select(MachineMappings.ToResponseExpression)
-            .ToListAsync(cancellationToken);
+        var (items, totalItems) = await OffsetPaging.FetchPageAsync(
+            query,
+            orderedQuery,
+            filter.Page,
+            filter.PageSize,
+            MachineMappings.ToHeaderResponseExpression,
+            cancellationToken);
+
+        if (items.Count > 0)
+        {
+            var machineIds = items
+                .Select(m => m.Id)
+                .ToList();
+
+            var assignmentRows = await context.MachineLines
+                .AsNoTracking()
+                .Where(ml => machineIds.Contains(ml.MachineId))
+                .OrderBy(ml => ml.MachineId)
+                .ThenBy(ml => ml.Line.Department.Name)
+                .ThenBy(ml => ml.Line.Name)
+                .Select(ml => new
+                {
+                    ml.MachineId,
+                    Assignment = new MachineAssignmentResponse
+                    {
+                        DepartmentId = ml.Line.DepartmentId,
+                        DepartmentName = ml.Line.Department.Name,
+                        LineId = ml.LineId,
+                        LineName = ml.Line.Name
+                    }
+                })
+                .ToListAsync(cancellationToken);
+
+            if (assignmentRows.Count > 0)
+            {
+                var assignmentsByMachineId = new Dictionary<int, List<MachineAssignmentResponse>>(items.Count);
+                foreach (var row in assignmentRows)
+                {
+                    if (!assignmentsByMachineId.TryGetValue(row.MachineId, out var list))
+                    {
+                        list = [];
+                        assignmentsByMachineId[row.MachineId] = list;
+                    }
+
+                    list.Add(row.Assignment);
+                }
+
+                for (var i = 0; i < items.Count; i++)
+                {
+                    if (assignmentsByMachineId.TryGetValue(items[i].Id, out var list))
+                    {
+                        items[i] = items[i].WithAssignments(list);
+                    }
+                }
+            }
+        }
 
         return new PagedResponse<MachineResponse>
         {

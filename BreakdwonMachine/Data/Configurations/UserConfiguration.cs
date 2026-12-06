@@ -45,9 +45,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .IsUnique()
             .HasFilter("[UserName] IS NOT NULL");
 
-        builder.HasIndex(u => u.Role);
-        builder.HasIndex(u => u.IsVerified);
-        builder.HasIndex(u => u.DepartmentId);
+        builder.HasIndex(u => new { u.Role, u.DepartmentId, u.IsVerified });
         builder.HasIndex(u => u.LineId);
 
         builder.HasOne(u => u.Department)

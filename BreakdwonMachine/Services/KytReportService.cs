@@ -175,7 +175,7 @@ public sealed class KytReportService(
         var userId = GetRequiredUserId();
         var departmentId = GetMaintenanceDepartmentId();
 
-        var kytReport = await kytReportRepository.GetTrackedWithFullGraphByIdAsync(id, cancellationToken);
+        var kytReport = await kytReportRepository.GetTrackedWithTechniciansAndMachineByIdAsync(id, cancellationToken);
         if (kytReport is null)
         {
             throw new NotFoundException($"Form KYT dengan ID {id} tidak ditemukan.");
@@ -216,10 +216,22 @@ public sealed class KytReportService(
         kytReport.Description = string.IsNullOrWhiteSpace(request.Description) ? string.Empty : request.Description.Trim();
         kytReport.Action = request.Action.Trim();
 
-        kytReport.KYTReportTechnicians.Clear();
+        var targetTechnicianIds = validatedTechnicians.Select(t => t.TechnicianId).ToHashSet();
+        foreach (var existing in kytReport.KYTReportTechnicians.ToList())
+        {
+            if (!targetTechnicianIds.Contains(existing.TechnicianId))
+            {
+                kytReport.KYTReportTechnicians.Remove(existing);
+            }
+        }
+
+        var existingTechnicianIds = kytReport.KYTReportTechnicians.Select(t => t.TechnicianId).ToHashSet();
         foreach (var item in validatedTechnicians)
         {
-            kytReport.KYTReportTechnicians.Add(item);
+            if (!existingTechnicianIds.Contains(item.TechnicianId))
+            {
+                kytReport.KYTReportTechnicians.Add(item);
+            }
         }
 
         await kytReportRepository.UpdateAsync(kytReport, cancellationToken);
@@ -235,7 +247,7 @@ public sealed class KytReportService(
         var userId = GetRequiredUserId();
         var departmentId = GetMaintenanceDepartmentId();
 
-        var kytReport = await kytReportRepository.GetTrackedWithFullGraphByIdAsync(id, cancellationToken);
+        var kytReport = await kytReportRepository.GetTrackedWithScheduleAndMachineByIdAsync(id, cancellationToken);
         if (kytReport is null)
         {
             throw new NotFoundException($"Form KYT dengan ID {id} tidak ditemukan.");
@@ -256,7 +268,7 @@ public sealed class KytReportService(
             throw new ValidationException($"Form KYT hanya dapat dihapus saat mesin berstatus {MachineStatuses.Pemeriksaan}.");
         }
 
-        var hasOtherKytOnSchedule = kytReport.RepairSchedule.KYTReports.Any(k => k.KytId != id);
+        var hasOtherKytOnSchedule = await kytReportRepository.HasOtherForScheduleAsync(kytReport.ScheduleId, id, cancellationToken);
         if (!hasOtherKytOnSchedule)
         {
             kytReport.RepairSchedule.ApprovalStatus = null;
@@ -275,7 +287,7 @@ public sealed class KytReportService(
         var userId = GetRequiredUserId();
         var departmentId = GetMaintenanceDepartmentId();
 
-        var kytReport = await kytReportRepository.GetTrackedWithFullGraphByIdAsync(id, cancellationToken);
+        var kytReport = await kytReportRepository.GetTrackedWithScheduleAndMachineByIdAsync(id, cancellationToken);
         if (kytReport is null)
         {
             throw new NotFoundException($"Form KYT dengan ID {id} tidak ditemukan.");
@@ -333,7 +345,7 @@ public sealed class KytReportService(
         var userId = GetRequiredUserId();
         var departmentId = GetMaintenanceDepartmentId();
 
-        var kytReport = await kytReportRepository.GetTrackedWithFullGraphByIdAsync(id, cancellationToken);
+        var kytReport = await kytReportRepository.GetTrackedWithScheduleAndMachineByIdAsync(id, cancellationToken);
         if (kytReport is null)
         {
             throw new NotFoundException($"Form KYT dengan ID {id} tidak ditemukan.");

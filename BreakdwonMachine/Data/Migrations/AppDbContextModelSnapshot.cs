@@ -63,11 +63,7 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.HasKey("ReportId");
 
-                    b.HasIndex("DepartmentId");
-
                     b.HasIndex("LineId");
-
-                    b.HasIndex("MachineId");
 
                     b.HasIndex("ReportedAt");
 
@@ -82,6 +78,9 @@ namespace BreakdwonMachine.Data.Migrations
                     b.HasIndex("MachineId", "ReportedAt");
 
                     b.HasIndex("DepartmentId", "LineId", "ReportedAt");
+
+                    b.HasIndex(new[] { "MachineId" }, "IX_DamageReports_machine_id_Open")
+                        .HasFilter("[status] IS NULL");
 
                     b.ToTable("DamageReports", (string)null);
                 });
@@ -224,11 +223,15 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.HasIndex("CreatedAt");
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedAt"), new[] { "ScheduleId", "ApprovalStatus" });
+
                     b.HasIndex("CreatedById");
 
                     b.HasIndex("ReviewedById");
 
                     b.HasIndex("ScheduleId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ScheduleId"), new[] { "ApprovalStatus" });
 
                     b.ToTable("KYTReports", (string)null);
                 });
@@ -382,6 +385,9 @@ namespace BreakdwonMachine.Data.Migrations
                     b.HasIndex("RecipientUserId", "Type", "ReferenceId")
                         .IsUnique();
 
+                    b.HasIndex(new[] { "RecipientUserId", "CreatedAt" }, "IX_Notifications_RecipientUserId_CreatedAt_Unread")
+                        .HasFilter("[IsRead] = 0");
+
                     b.ToTable("Notifications", (string)null);
                 });
 
@@ -421,8 +427,6 @@ namespace BreakdwonMachine.Data.Migrations
                     b.HasIndex("TokenHash")
                         .IsUnique();
 
-                    b.HasIndex("UserId");
-
                     b.HasIndex("UserId", "RevokedAt", "ExpiresAt");
 
                     b.ToTable("RefreshTokens", (string)null);
@@ -459,15 +463,21 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.HasIndex("KytApprovalTime");
 
-                    b.HasIndex("RepairCompletionTime");
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("KytApprovalTime"), new[] { "ReportId", "RepairCompletionTime" });
+
+                    b.HasIndex("RepairCompletionTime")
+                        .HasFilter("[repair_completion_time] IS NOT NULL");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("RepairCompletionTime"), new[] { "ReportId", "KytApprovalTime" });
-
-                    b.HasIndex("ReportId");
 
                     b.HasIndex("ReportId", "ApprovalStatus");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ReportId", "ApprovalStatus"), new[] { "KytApprovalTime", "RepairCompletionTime" });
+
+                    b.HasIndex(new[] { "ReportId" }, "IX_RepairLogs_report_id_LatestValid")
+                        .HasFilter("[approval_status] = 1 AND [kyt_approval_time] IS NOT NULL AND [repair_completion_time] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "ReportId" }, "IX_RepairLogs_report_id_LatestValid"), new[] { "KytApprovalTime", "RepairCompletionTime" });
 
                     b.ToTable("RepairLogs", (string)null);
                 });
@@ -513,9 +523,13 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.HasIndex("CreatedAt");
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedAt"), new[] { "ReportId", "ApprovalStatus" });
+
                     b.HasIndex("CreatedById");
 
                     b.HasIndex("ReportId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ReportId"), new[] { "ApprovalStatus" });
 
                     b.HasIndex("ScheduleDate");
 
@@ -575,15 +589,13 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.HasIndex("DepartmentId");
 
-                    b.HasIndex("IsVerified");
-
                     b.HasIndex("LineId");
-
-                    b.HasIndex("Role");
 
                     b.HasIndex("UserName")
                         .IsUnique()
                         .HasFilter("[UserName] IS NOT NULL");
+
+                    b.HasIndex("Role", "DepartmentId", "IsVerified");
 
                     b.ToTable("Users", (string)null);
                 });

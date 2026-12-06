@@ -54,8 +54,24 @@ public sealed class RepairScheduleRepository(AppDbContext context) : IRepairSche
         => context.RepairSchedules
             .Include(rs => rs.DamageReport)
                 .ThenInclude(dr => dr.Machine)
-            .Include(rs => rs.KYTReports)
             .FirstOrDefaultAsync(rs => rs.ScheduleId == id, cancellationToken);
+
+    public async Task<(bool HasPendingOrApproved, bool HasRejected)> GetKytStatusSummaryAsync(
+        int scheduleId,
+        CancellationToken cancellationToken = default)
+    {
+        var statuses = await context.KYTReports
+            .AsNoTracking()
+            .Where(k => k.ScheduleId == scheduleId)
+            .Select(k => k.ApprovalStatus)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return (
+            HasPendingOrApproved: statuses.Any(s => s != false),
+            HasRejected: statuses.Any(s => s == false)
+        );
+    }
 
     public Task<bool> HasPendingOrApprovedScheduleAsync(int reportId, CancellationToken cancellationToken = default)
         => context.RepairSchedules

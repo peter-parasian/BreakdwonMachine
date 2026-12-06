@@ -16,7 +16,7 @@ public sealed class DepartmentRepository(AppDbContext context) : IDepartmentRepo
     private const int SqlUniqueConstraintError = 2627;
     private const int SqlForeignKeyError = 547;
 
-    public async Task<PagedResponse<DepartmentResponse>> GetPagedAsync(
+    public Task<PagedResponse<DepartmentResponse>> GetPagedAsync(
         DepartmentFilterRequest filter,
         CancellationToken cancellationToken = default)
     {
@@ -28,22 +28,15 @@ public sealed class DepartmentRepository(AppDbContext context) : IDepartmentRepo
             query = query.Where(d => d.Name.Contains(term));
         }
 
-        var totalItems = await query.CountAsync(cancellationToken);
         var orderedQuery = ApplySorting(query, filter.SortBy, filter.SortDirection);
 
-        var items = await orderedQuery
-            .Skip((filter.Page - 1) * filter.PageSize)
-            .Take(filter.PageSize)
-            .Select(DepartmentMappings.ToResponseExpression)
-            .ToListAsync(cancellationToken);
-
-        return new PagedResponse<DepartmentResponse>
-        {
-            Items = items,
-            Page = filter.Page,
-            PageSize = filter.PageSize,
-            TotalItems = totalItems
-        };
+        return OffsetPaging.ExecuteAsync(
+            query,
+            orderedQuery,
+            filter.Page,
+            filter.PageSize,
+            DepartmentMappings.ToResponseExpression,
+            cancellationToken);
     }
 
     public Task<DepartmentResponse?> GetByIdAsync(int id, CancellationToken cancellationToken = default)

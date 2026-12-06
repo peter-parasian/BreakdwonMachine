@@ -12,12 +12,7 @@ public interface IDashboardRepository
         int bucketMinutes,
         CancellationToken cancellationToken = default);
 
-    Task<int> GetTotalBreakdownsAsync(
-        DateTime fromUtc,
-        DateTime toUtc,
-        CancellationToken cancellationToken = default);
-
-    Task<IReadOnlyList<LineBreakdownCountRow>> GetTopBreakdownByLineRowsAsync(
+    Task<(int Total, IReadOnlyList<LineBreakdownCountRow> Rows)> GetBreakdownByLineAsync(
         DateTime fromUtc,
         DateTime toUtc,
         int maxLines,

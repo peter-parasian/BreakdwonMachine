@@ -1,6 +1,5 @@
 ﻿using BreakdwonMachine.Data;
 using BreakdwonMachine.Dtos.Notifications;
-using BreakdwonMachine.Entities;
 using BreakdwonMachine.Interfaces;
 using BreakdwonMachine.Mappings;
 using BreakdwonMachine.Services;
@@ -24,7 +23,9 @@ public sealed class NotificationRepository(AppDbContext context) : INotification
 
         if (filter.IsRead.HasValue)
         {
-            query = query.Where(n => n.IsRead == filter.IsRead.Value);
+            query = filter.IsRead.Value
+                ? query.Where(n => n.IsRead)
+                : query.Where(n => !n.IsRead);
         }
 
         if (fromUtc.HasValue)
@@ -59,15 +60,26 @@ public sealed class NotificationRepository(AppDbContext context) : INotification
             .AsNoTracking()
             .CountAsync(n => n.RecipientUserId == recipientUserId && !n.IsRead, cancellationToken);
 
-    public Task<Notification?> GetTrackedByIdAndRecipientAsync(
+    public Task<int> MarkAsReadAsync(
+        int id,
+        int recipientUserId,
+        DateTime readAtUtc,
+        CancellationToken cancellationToken = default)
+        => context.Notifications
+            .Where(n => n.Id == id && n.RecipientUserId == recipientUserId && !n.IsRead)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(n => n.IsRead, true)
+                    .SetProperty(n => n.ReadAt, readAtUtc),
+                cancellationToken);
+
+    public Task<bool> ExistsByIdAndRecipientAsync(
         int id,
         int recipientUserId,
         CancellationToken cancellationToken = default)
         => context.Notifications
-            .FirstOrDefaultAsync(n => n.Id == id && n.RecipientUserId == recipientUserId, cancellationToken);
-
-    public Task SaveAsync(CancellationToken cancellationToken = default)
-        => context.SaveChangesAsync(cancellationToken);
+            .AsNoTracking()
+            .AnyAsync(n => n.Id == id && n.RecipientUserId == recipientUserId, cancellationToken);
 
     public Task<int> MarkAllAsReadAsync(
         int recipientUserId,

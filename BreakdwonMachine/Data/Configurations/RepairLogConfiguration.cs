@@ -28,13 +28,17 @@ public sealed class RepairLogConfiguration : IEntityTypeConfiguration<RepairLog>
         builder.Property(rl => rl.ApprovalStatus)
             .HasColumnName("approval_status");
 
-        builder.HasIndex(rl => rl.ReportId);
         builder.HasIndex(rl => new { rl.ReportId, rl.ApprovalStatus })
             .IncludeProperties(rl => new { rl.KytApprovalTime, rl.RepairCompletionTime });
+        builder.HasIndex(rl => rl.ReportId, "IX_RepairLogs_report_id_LatestValid")
+            .IncludeProperties(rl => new { rl.KytApprovalTime, rl.RepairCompletionTime })
+            .HasFilter("[approval_status] = 1 AND [kyt_approval_time] IS NOT NULL AND [repair_completion_time] IS NOT NULL");
         builder.HasIndex(rl => rl.ApprovalStatus);
-        builder.HasIndex(rl => rl.KytApprovalTime);
+        builder.HasIndex(rl => rl.KytApprovalTime)
+            .IncludeProperties(rl => new { rl.ReportId, rl.RepairCompletionTime });
         builder.HasIndex(rl => rl.RepairCompletionTime)
-            .IncludeProperties(rl => new { rl.ReportId, rl.KytApprovalTime });
+            .IncludeProperties(rl => new { rl.ReportId, rl.KytApprovalTime })
+            .HasFilter("[repair_completion_time] IS NOT NULL");
 
         builder.HasOne(rl => rl.DamageReport)
             .WithMany(dr => dr.RepairLogs)

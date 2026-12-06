@@ -97,11 +97,13 @@ public sealed class KYTReportConfiguration : IEntityTypeConfiguration<KYTReport>
         builder.Property(k => k.ReviewedById)
             .HasColumnName("reviewed_by");
 
-        builder.HasIndex(k => k.ScheduleId);
+        builder.HasIndex(k => k.ScheduleId)
+            .IncludeProperties(k => k.ApprovalStatus);
         builder.HasIndex(k => k.CreatedById);
         builder.HasIndex(k => k.ReviewedById);
         builder.HasIndex(k => k.ApprovalStatus);
-        builder.HasIndex(k => k.CreatedAt);
+        builder.HasIndex(k => k.CreatedAt)
+            .IncludeProperties(k => new { k.ScheduleId, k.ApprovalStatus });
 
         builder.HasOne(k => k.RepairSchedule)
             .WithMany(rs => rs.KYTReports)

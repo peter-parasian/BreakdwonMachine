@@ -176,6 +176,15 @@ public static class ServiceCollectionExtensions
 
         if (environment.IsDevelopment() || environment.IsEnvironment("Testing"))
         {
+            services.AddCors(options =>
+            {
+                options.AddPolicy("DevAndTestingCors", policy =>
+                    policy.SetIsOriginAllowed(_ => true)
+                          .AllowAnyHeader()
+                          .AllowAnyMethod()
+                          .AllowCredentials());
+            });
+
             services.AddOptions<TestDataGeneratorOptions>()
                 .Bind(configuration.GetSection(TestDataGeneratorOptions.SectionName))
                 .ValidateDataAnnotations()

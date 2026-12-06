@@ -38,9 +38,11 @@ public sealed class RepairScheduleConfiguration : IEntityTypeConfiguration<Repai
             .IsRequired()
             .HasMaxLength(1000);
 
-        builder.HasIndex(rs => rs.ReportId);
+        builder.HasIndex(rs => rs.ReportId)
+            .IncludeProperties(rs => rs.ApprovalStatus);
         builder.HasIndex(rs => rs.CreatedById);
-        builder.HasIndex(rs => rs.CreatedAt);
+        builder.HasIndex(rs => rs.CreatedAt)
+            .IncludeProperties(rs => new { rs.ReportId, rs.ApprovalStatus });
         builder.HasIndex(rs => rs.ApprovalStatus);
         builder.HasIndex(rs => rs.ScheduleDate);
 

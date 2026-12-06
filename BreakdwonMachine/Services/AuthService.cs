@@ -3,6 +3,7 @@ using BreakdwonMachine.Dtos.Users;
 using BreakdwonMachine.Entities;
 using BreakdwonMachine.Exceptions;
 using BreakdwonMachine.Interfaces;
+using BreakdwonMachine.Mappings;
 using BreakdwonMachine.Options;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -97,8 +98,7 @@ public sealed class AuthService(
         await refreshTokenRepository.AddAsync(refreshTokenEntity, cancellationToken);
         logger.LogInformation("User {UserId} ({UserName}) berhasil login", user.Id, user.UserName);
 
-        var userResponse = await userRepository.GetByIdAsync(user.Id, cancellationToken);
-        return BuildAuthResponse(user, rawRefreshToken, userResponse!);
+        return BuildAuthResponse(user, rawRefreshToken, user.ToResponse());
     }
 
     public async Task<AuthResponse> RefreshTokenAsync(string? rawRefreshToken, CancellationToken cancellationToken = default)
@@ -153,8 +153,7 @@ public sealed class AuthService(
         await refreshTokenRepository.RotateAsync(existingToken, replacementToken, cancellationToken);
         logger.LogInformation("Refresh token berhasil dirotasi untuk User {UserId}", existingToken.UserId);
 
-        var userResponse = await userRepository.GetByIdAsync(existingToken.UserId, cancellationToken);
-        return BuildAuthResponse(existingToken.User, newRawRefreshToken, userResponse!);
+        return BuildAuthResponse(existingToken.User, newRawRefreshToken, existingToken.User.ToResponse());
     }
 
     public async Task LogoutAsync(string? rawRefreshToken, CancellationToken cancellationToken = default)
@@ -165,13 +164,11 @@ public sealed class AuthService(
         }
 
         var tokenHash = jwtTokenService.HashToken(rawRefreshToken.Trim());
-        var existingToken = await refreshTokenRepository.GetTrackedWithUserByHashAsync(tokenHash, cancellationToken);
+        var affectedRows = await refreshTokenRepository.RevokeByHashAsync(tokenHash, DateTime.UtcNow, cancellationToken);
 
-        if (existingToken is not null && !existingToken.RevokedAt.HasValue)
+        if (affectedRows > 0)
         {
-            existingToken.RevokedAt = DateTime.UtcNow;
-            await refreshTokenRepository.RevokeAsync(existingToken, cancellationToken);
-            logger.LogInformation("Refresh token dicabut saat logout untuk User {UserId}", existingToken.UserId);
+            logger.LogInformation("Refresh token dicabut saat logout ({AffectedRows} baris diperbarui)", affectedRows);
         }
     }
 

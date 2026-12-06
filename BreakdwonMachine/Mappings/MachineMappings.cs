@@ -27,8 +27,31 @@ public static class MachineMappings
                 .ToList()
         };
 
+    public static readonly Expression<Func<Machine, MachineResponse>> ToHeaderResponseExpression =
+        machine => new MachineResponse
+        {
+            Id = machine.Id,
+            Name = machine.Name,
+            Status = machine.Status,
+            CreatedAt = machine.CreatedAt,
+            UpdatedAt = machine.UpdatedAt
+        };
+
     private static readonly Func<Machine, MachineResponse> CompiledToResponse = ToResponseExpression.Compile();
 
     public static MachineResponse ToResponse(this Machine machine)
         => CompiledToResponse(machine);
+
+    public static MachineResponse WithAssignments(
+        this MachineResponse response,
+        IReadOnlyList<MachineAssignmentResponse> assignments)
+        => new()
+        {
+            Id = response.Id,
+            Name = response.Name,
+            Status = response.Status,
+            CreatedAt = response.CreatedAt,
+            UpdatedAt = response.UpdatedAt,
+            Assignments = assignments
+        };
 }

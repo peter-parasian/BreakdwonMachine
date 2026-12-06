@@ -12,5 +12,7 @@ public interface IRefreshTokenRepository
 
     Task RevokeAsync(RefreshToken token, CancellationToken cancellationToken = default);
 
+    Task<int> RevokeByHashAsync(string tokenHash, DateTime revokedAtUtc, CancellationToken cancellationToken = default);
+
     Task RevokeAllActiveByUserIdAsync(int userId, DateTime utcNow, CancellationToken cancellationToken = default);
 }

@@ -50,6 +50,9 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
 
         builder.HasIndex(n => new { n.RecipientUserId, n.IsRead, n.CreatedAt });
 
+        builder.HasIndex(n => new { n.RecipientUserId, n.CreatedAt }, "IX_Notifications_RecipientUserId_CreatedAt_Unread")
+            .HasFilter("[IsRead] = 0");
+
         builder.HasOne<User>()
             .WithMany()
             .HasForeignKey(n => n.RecipientUserId)

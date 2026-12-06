@@ -46,20 +46,16 @@ public sealed class NotificationService(
     public async Task MarkAsReadAsync(int id, CancellationToken cancellationToken = default)
     {
         var userId = GetRequiredUserId();
-        var notification = await notificationRepository.GetTrackedByIdAndRecipientAsync(id, userId, cancellationToken);
-        if (notification is null)
-        {
-            throw new NotFoundException($"Notifikasi dengan ID {id} tidak ditemukan.");
-        }
-
-        if (notification.IsRead)
+        var affectedRows = await notificationRepository.MarkAsReadAsync(id, userId, DateTime.UtcNow, cancellationToken);
+        if (affectedRows > 0)
         {
             return;
         }
 
-        notification.IsRead = true;
-        notification.ReadAt = DateTime.UtcNow;
-        await notificationRepository.SaveAsync(cancellationToken);
+        if (!await notificationRepository.ExistsByIdAndRecipientAsync(id, userId, cancellationToken))
+        {
+            throw new NotFoundException($"Notifikasi dengan ID {id} tidak ditemukan.");
+        }
     }
 
     public async Task MarkAllAsReadAsync(CancellationToken cancellationToken = default)

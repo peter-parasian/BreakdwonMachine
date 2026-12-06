@@ -342,11 +342,6 @@ namespace BreakdwonMachine.Data.Migrations
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_DamageReports_department_id",
-                table: "DamageReports",
-                column: "department_id");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_DamageReports_department_id_line_id_reported_at",
                 table: "DamageReports",
                 columns: new[] { "department_id", "line_id", "reported_at" });
@@ -362,9 +357,10 @@ namespace BreakdwonMachine.Data.Migrations
                 column: "line_id");
 
             migrationBuilder.CreateIndex(
-                name: "IX_DamageReports_machine_id",
+                name: "IX_DamageReports_machine_id_Open",
                 table: "DamageReports",
-                column: "machine_id");
+                column: "machine_id",
+                filter: "[status] IS NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_DamageReports_machine_id_reported_at",
@@ -401,7 +397,8 @@ namespace BreakdwonMachine.Data.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_KYTReports_created_at",
                 table: "KYTReports",
-                column: "created_at");
+                column: "created_at")
+                .Annotation("SqlServer:Include", new[] { "schedule_id", "approval_status" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_KYTReports_created_by",
@@ -416,7 +413,8 @@ namespace BreakdwonMachine.Data.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_KYTReports_schedule_id",
                 table: "KYTReports",
-                column: "schedule_id");
+                column: "schedule_id")
+                .Annotation("SqlServer:Include", new[] { "approval_status" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_KYTReportTechnicians_technician_id",
@@ -451,6 +449,12 @@ namespace BreakdwonMachine.Data.Migrations
                 columns: new[] { "RecipientUserId", "CreatedAt" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_Notifications_RecipientUserId_CreatedAt_Unread",
+                table: "Notifications",
+                columns: new[] { "RecipientUserId", "CreatedAt" },
+                filter: "[IsRead] = 0");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Notifications_RecipientUserId_IsRead_CreatedAt",
                 table: "Notifications",
                 columns: new[] { "RecipientUserId", "IsRead", "CreatedAt" });
@@ -473,11 +477,6 @@ namespace BreakdwonMachine.Data.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_RefreshTokens_UserId",
-                table: "RefreshTokens",
-                column: "UserId");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_RefreshTokens_UserId_RevokedAt_ExpiresAt",
                 table: "RefreshTokens",
                 columns: new[] { "UserId", "RevokedAt", "ExpiresAt" });
@@ -490,23 +489,27 @@ namespace BreakdwonMachine.Data.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_RepairLogs_kyt_approval_time",
                 table: "RepairLogs",
-                column: "kyt_approval_time");
+                column: "kyt_approval_time")
+                .Annotation("SqlServer:Include", new[] { "report_id", "repair_completion_time" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_RepairLogs_repair_completion_time",
                 table: "RepairLogs",
-                column: "repair_completion_time")
+                column: "repair_completion_time",
+                filter: "[repair_completion_time] IS NOT NULL")
                 .Annotation("SqlServer:Include", new[] { "report_id", "kyt_approval_time" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_RepairLogs_report_id",
-                table: "RepairLogs",
-                column: "report_id");
 
             migrationBuilder.CreateIndex(
                 name: "IX_RepairLogs_report_id_approval_status",
                 table: "RepairLogs",
                 columns: new[] { "report_id", "approval_status" })
+                .Annotation("SqlServer:Include", new[] { "kyt_approval_time", "repair_completion_time" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_RepairLogs_report_id_LatestValid",
+                table: "RepairLogs",
+                column: "report_id",
+                filter: "[approval_status] = 1 AND [kyt_approval_time] IS NOT NULL AND [repair_completion_time] IS NOT NULL")
                 .Annotation("SqlServer:Include", new[] { "kyt_approval_time", "repair_completion_time" });
 
             migrationBuilder.CreateIndex(
@@ -517,7 +520,8 @@ namespace BreakdwonMachine.Data.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_RepairSchedules_created_at",
                 table: "RepairSchedules",
-                column: "created_at");
+                column: "created_at")
+                .Annotation("SqlServer:Include", new[] { "report_id", "approval_status" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_RepairSchedules_created_by",
@@ -527,7 +531,8 @@ namespace BreakdwonMachine.Data.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_RepairSchedules_report_id",
                 table: "RepairSchedules",
-                column: "report_id");
+                column: "report_id")
+                .Annotation("SqlServer:Include", new[] { "approval_status" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_RepairSchedules_schedule_date",
@@ -540,19 +545,14 @@ namespace BreakdwonMachine.Data.Migrations
                 column: "DepartmentId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_Users_IsVerified",
-                table: "Users",
-                column: "IsVerified");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_Users_LineId",
                 table: "Users",
                 column: "LineId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_Users_Role",
+                name: "IX_Users_Role_DepartmentId_IsVerified",
                 table: "Users",
-                column: "Role");
+                columns: new[] { "Role", "DepartmentId", "IsVerified" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_Users_UserName",
