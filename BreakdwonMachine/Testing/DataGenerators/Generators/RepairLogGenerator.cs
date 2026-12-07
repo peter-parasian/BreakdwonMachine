@@ -10,55 +10,103 @@ public sealed class RepairLogGenerator
     public async Task<int> GenerateAsync(
         AppDbContext context,
         TestDataGeneratorOptions options,
-        IReadOnlyList<GeneratedDamageReportRef> damageReports,
+        IReadOnlyList<GeneratedKytReportRef> approvedKyts,
         Random random,
         CancellationToken cancellationToken = default)
     {
-        if (options.RepairLogCount <= 0)
+        if (approvedKyts.Count == 0)
         {
             return 0;
         }
 
-        if (damageReports.Count == 0)
-        {
-            throw new InvalidOperationException("Tidak ada data DamageReport dummy yang tersedia untuk membuat RepairLog.");
-        }
-
-        var approvedReports = damageReports.Where(r => r.Status == true).ToList();
-        var candidateReports = approvedReports.Count > 0 ? approvedReports : damageReports;
-
         var nowUtc = DateTime.UtcNow;
-        var effectiveBatchSize = Math.Min(options.BatchSize, MaxRowsPerSqlCommand);
-        var totalInserted = 0;
+        var plannedLogs = new List<RepairLog>(approvedKyts.Count + (approvedKyts.Count / 10));
 
-        for (var offset = 0; offset < options.RepairLogCount; offset += effectiveBatchSize)
+        foreach (var kyt in approvedKyts)
         {
-            var currentBatchSize = Math.Min(effectiveBatchSize, options.RepairLogCount - offset);
-            var batch = new List<RepairLog>(currentBatchSize);
+            var timing = DummyScenarioCatalog.GetTimingBudget(kyt.Severity, random);
+            var startAt = DummyScenarioCatalog.ClampTimestamp(
+                kyt.KytApprovedAt,
+                kyt.KytCreatedAt,
+                nowUtc.AddMinutes(-10));
 
-            for (var i = 0; i < currentBatchSize; i++)
+            if (kyt.Lifecycle == BreakdownLifecycle.InProgressRepair)
             {
-                var report = (offset + i) < candidateReports.Count
-                    ? candidateReports[offset + i]
-                    : candidateReports[random.Next(candidateReports.Count)];
-
-                var kytApprovalTime = ClampToNow(
-                    report.ReportedAt.AddMinutes(random.Next(15, 240)),
-                    nowUtc.AddMinutes(-15));
-
-                var isCompleted = random.Next(100) < 85;
-                DateTime? repairCompletionTime = isCompleted
-                    ? ClampToNow(kytApprovalTime.AddMinutes(random.Next(30, 480)), nowUtc)
-                    : null;
-
-                batch.Add(new RepairLog
+                plannedLogs.Add(new RepairLog
                 {
-                    ReportId = report.ReportId,
-                    KytApprovalTime = kytApprovalTime,
-                    RepairCompletionTime = repairCompletionTime,
+                    ReportId = kyt.ReportId,
+                    KytApprovalTime = startAt,
+                    RepairCompletionTime = null,
+                    ApprovalStatus = true
+                });
+                continue;
+            }
+
+            var ceiling = kyt.MaxCycleEndUtc < nowUtc ? kyt.MaxCycleEndUtc : nowUtc;
+            var availableMinutes = Math.Max(15, (int)(ceiling - startAt).TotalMinutes);
+
+            if (kyt.Lifecycle == BreakdownLifecycle.CompletedWithReworkLog && availableMinutes >= 40)
+            {
+                // 1. Percobaan perbaikan pertama gagal verifikasi (ApprovalStatus = false)
+                var firstWorkMinutes = Math.Min(
+                    Math.Max(15, timing.RepairWorkMinutes / 2),
+                    Math.Max(15, availableMinutes / 2 - 5));
+
+                var firstCompletion = startAt.AddMinutes(firstWorkMinutes);
+                plannedLogs.Add(new RepairLog
+                {
+                    ReportId = kyt.ReportId,
+                    KytApprovalTime = startAt,
+                    RepairCompletionTime = firstCompletion,
+                    ApprovalStatus = false
+                });
+
+                // 2. Perbaikan ulang (rework) berhasil disetujui (ApprovalStatus = true)
+                var reworkStart = DummyScenarioCatalog.ClampTimestamp(
+                    firstCompletion.AddMinutes(random.Next(5, 25)),
+                    firstCompletion.AddMinutes(2),
+                    ceiling.AddMinutes(-10));
+
+                var remainingMinutes = Math.Max(10, (int)(ceiling - reworkStart).TotalMinutes);
+                var secondWorkMinutes = Math.Min(
+                    Math.Max(15, (int)(timing.RepairWorkMinutes * 0.7)),
+                    remainingMinutes);
+
+                plannedLogs.Add(new RepairLog
+                {
+                    ReportId = kyt.ReportId,
+                    KytApprovalTime = reworkStart,
+                    RepairCompletionTime = reworkStart.AddMinutes(secondWorkMinutes),
                     ApprovalStatus = true
                 });
             }
+            else
+            {
+                var workMinutes = Math.Min(timing.RepairWorkMinutes, availableMinutes);
+                workMinutes = Math.Max(10, workMinutes);
+
+                var completionTime = DummyScenarioCatalog.ClampTimestamp(
+                    startAt.AddMinutes(workMinutes),
+                    startAt.AddMinutes(5),
+                    nowUtc);
+
+                plannedLogs.Add(new RepairLog
+                {
+                    ReportId = kyt.ReportId,
+                    KytApprovalTime = startAt,
+                    RepairCompletionTime = completionTime,
+                    ApprovalStatus = true
+                });
+            }
+        }
+
+        var effectiveBatchSize = Math.Min(options.BatchSize, MaxRowsPerSqlCommand);
+        var totalInserted = 0;
+
+        for (var offset = 0; offset < plannedLogs.Count; offset += effectiveBatchSize)
+        {
+            var currentBatchSize = Math.Min(effectiveBatchSize, plannedLogs.Count - offset);
+            var batch = plannedLogs.GetRange(offset, currentBatchSize);
 
             context.RepairLogs.AddRange(batch);
             await context.SaveChangesAsync(cancellationToken);
@@ -69,7 +117,4 @@ public sealed class RepairLogGenerator
 
         return totalInserted;
     }
-
-    private static DateTime ClampToNow(DateTime candidate, DateTime maxUtc)
-        => candidate > maxUtc ? maxUtc : candidate;
 }

@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Globalization;
 using BreakdwonMachine.Data;
+using BreakdwonMachine.Entities;
 using BreakdwonMachine.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -35,8 +36,8 @@ public sealed class TestDataCleanupService(
 
     /// <summary>
     /// Menghapus seluruh data dummy berdasarkan marker identitas generator
-    /// sesuai urutan Foreign Key (Child -> Parent) tanpa menyentuh data asli.
-    /// Tidak dijalankan otomatis saat startup.
+    /// sesuai urutan Foreign Key (Child -> Parent) tanpa menyentuh data asli,
+    /// lalu menyinkronkan kembali status mesin yang terdampak.
     /// </summary>
     public async Task<TestDataCleanupResult> CleanupAsync(
         string? dummyMarkerOverride = null,
@@ -62,13 +63,18 @@ public sealed class TestDataCleanupService(
         await using var context = CreateSilentDbContext();
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
-        // Urutan penghapusan wajib mengikuti hierarki Foreign Key (Child -> Parent):
-        // 1. RepairLogs (FK -> DamageReports, Restrict)
+        var affectedMachineIds = await context.DamageReports
+            .AsNoTracking()
+            .Where(dr => dr.Description.StartsWith(marker))
+            .Select(dr => dr.MachineId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        // Urutan penghapusan mengikuti hierarki Foreign Key (Child -> Parent):
         var deletedRepairLogs = await context.RepairLogs
             .Where(rl => rl.DamageReport.Description.StartsWith(marker))
             .ExecuteDeleteAsync(cancellationToken);
 
-        // 2. KYTReportTechnicians (FK -> KYTReports)
         var deletedKytTechnicians = await context.KYTReportTechnicians
             .Where(kt =>
                 kt.KYTReport.Description.StartsWith(marker) ||
@@ -76,7 +82,6 @@ public sealed class TestDataCleanupService(
                 kt.KYTReport.RepairSchedule.DamageReport.Description.StartsWith(marker))
             .ExecuteDeleteAsync(cancellationToken);
 
-        // 3. KYTReports (FK -> RepairSchedules, Restrict)
         var deletedKytReports = await context.KYTReports
             .Where(k =>
                 k.Description.StartsWith(marker) ||
@@ -84,17 +89,20 @@ public sealed class TestDataCleanupService(
                 k.RepairSchedule.DamageReport.Description.StartsWith(marker))
             .ExecuteDeleteAsync(cancellationToken);
 
-        // 4. RepairSchedules (FK -> DamageReports, Restrict)
         var deletedRepairSchedules = await context.RepairSchedules
             .Where(rs =>
                 rs.Description.StartsWith(marker) ||
                 rs.DamageReport.Description.StartsWith(marker))
             .ExecuteDeleteAsync(cancellationToken);
 
-        // 5. DamageReports (Parent)
         var deletedDamageReports = await context.DamageReports
             .Where(dr => dr.Description.StartsWith(marker))
             .ExecuteDeleteAsync(cancellationToken);
+
+        if (affectedMachineIds.Count > 0)
+        {
+            await RestoreAffectedMachineStatusesAsync(context, affectedMachineIds, cancellationToken);
+        }
 
         await transaction.CommitAsync(cancellationToken);
         stopwatch.Stop();
@@ -115,6 +123,48 @@ public sealed class TestDataCleanupService(
             stopwatch.Elapsed.TotalSeconds);
 
         return result;
+    }
+
+    private static async Task RestoreAffectedMachineStatusesAsync(
+        AppDbContext context,
+        IReadOnlyList<int> machineIds,
+        CancellationToken cancellationToken)
+    {
+        var nowUtc = DateTime.UtcNow;
+
+        foreach (var machineId in machineIds)
+        {
+            var latestReport = await context.DamageReports
+                .AsNoTracking()
+                .Where(dr => dr.MachineId == machineId)
+                .OrderByDescending(dr => dr.ReportedAt)
+                .Select(dr => new
+                {
+                    dr.Status,
+                    HasPendingSchedule = dr.RepairSchedules.Any(rs => rs.ApprovalStatus == null),
+                    HasPendingKyt = dr.RepairSchedules.Any(rs => rs.KYTReports.Any(k => k.ApprovalStatus == null)),
+                    HasOpenRepairLog = dr.RepairLogs.Any(rl => rl.ApprovalStatus == true && rl.RepairCompletionTime == null)
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var restoredStatus = latestReport switch
+            {
+                null => MachineStatuses.Operasional,
+                { Status: null } => MachineStatuses.Rusak,
+                { HasOpenRepairLog: true } => MachineStatuses.Perbaikan,
+                { HasPendingKyt: true } => MachineStatuses.Pemeriksaan,
+                { HasPendingSchedule: true } => MachineStatuses.Pending,
+                _ => MachineStatuses.Operasional
+            };
+
+            await context.Machines
+                .Where(m => m.Id == machineId)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(m => m.Status, restoredStatus)
+                        .SetProperty(m => m.UpdatedAt, nowUtc),
+                    cancellationToken);
+        }
     }
 
     private AppDbContext CreateSilentDbContext()

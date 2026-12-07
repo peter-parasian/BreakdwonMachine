@@ -12,22 +12,48 @@ public sealed class TestDataGeneratorOptions
     [StringLength(50, MinimumLength = 5)]
     public string DummyMarker { get; set; } = DefaultDummyMarker;
 
-    [Range(0, 1_000_000)]
-    public int DamageReportCount { get; set; } = 5_000;
+    /// <summary>
+    /// Opsional: ID departemen target. Jika diisi, diprioritaskan di atas TargetDepartmentName.
+    /// </summary>
+    public int? TargetDepartmentId { get; set; }
 
-    [Range(0, 1_000_000)]
-    public int RepairScheduleCount { get; set; } = 5_000;
+    /// <summary>
+    /// Nama departemen tunggal tujuan generate data dummy.
+    /// </summary>
+    [StringLength(100)]
+    public string? TargetDepartmentName { get; set; } = "Departemen Pompa";
 
-    [Range(0, 1_000_000)]
-    public int KytReportCount { get; set; } = 3_000;
+    /// <summary>
+    /// Jika true, generator otomatis menambahkan lini, mesin, dan teknisi di departemen target
+    /// apabila jumlah saat ini kurang dari batas minimum agar variasi data realistis.
+    /// </summary>
+    public bool AutoProvisionDepartmentAssets { get; set; } = true;
 
-    [Range(0, 1_000_000)]
-    public int RepairLogCount { get; set; } = 10_000;
+    [Range(1, 20)]
+    public int MinimumLinesInDepartment { get; set; } = 4;
+
+    [Range(2, 50)]
+    public int MinimumMachinesInDepartment { get; set; } = 12;
+
+    [Range(1, 30)]
+    public int MinimumTechniciansInDepartment { get; set; } = 5;
+
+    /// <summary>
+    /// Jika true, status kolom Machines.Status disinkronkan dengan kondisi laporan terbaru tiap mesin.
+    /// </summary>
+    public bool SyncMachineStatuses { get; set; } = true;
+
+    /// <summary>
+    /// Jumlah utama DamageReport yang di-generate. Tabel anak (RepairSchedule, KYTReport,
+    /// KYTReportTechnician, RepairLog) diturunkan secara konsisten mengikuti siklus hidup tiap laporan.
+    /// </summary>
+    [Range(1, 100_000)]
+    public int DamageReportCount { get; set; } = 1_000;
 
     [Range(50, 5_000)]
-    public int BatchSize { get; set; } = 500;
+    public int BatchSize { get; set; } = 250;
 
-    [Range(1, 3650)]
+    [Range(7, 3650)]
     public int HistoryDays { get; set; } = 365;
 
     /// <summary>

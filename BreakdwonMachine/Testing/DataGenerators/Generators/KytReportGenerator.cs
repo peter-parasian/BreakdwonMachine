@@ -6,107 +6,201 @@ namespace BreakdwonMachine.Testing.DataGenerators.Generators;
 public sealed class KytReportGenerator
 {
     private const int MaxRowsPerSqlCommand = 100; // 18 parameter/baris -> 1.800 parameter (< batas 2.100 SQL Server)
+    private const int MaxTextLength = 1000;
 
-    public async Task<int> GenerateAsync(
+    public async Task<KytGenerationResult> GenerateAsync(
         AppDbContext context,
         TestDataGeneratorOptions options,
         IReadOnlyList<GeneratedRepairScheduleRef> schedules,
-        IReadOnlyDictionary<int, IReadOnlyList<int>> creatorsByDepartment,
-        IReadOnlyDictionary<int, IReadOnlyList<int>> reviewersByDepartment,
-        IReadOnlyDictionary<int, IReadOnlyList<int>> techniciansByDepartment,
+        IReadOnlyList<int> departmentCreators,
+        IReadOnlyList<int> departmentReviewers,
+        IReadOnlyList<int> departmentTechnicians,
         IReadOnlyList<int> fallbackUserIds,
         Random random,
         CancellationToken cancellationToken = default)
     {
-        if (options.KytReportCount <= 0)
+        var eligibleSchedules = schedules
+            .Where(s => s.ApprovalStatus == true && s.IsFinalSchedule)
+            .ToList();
+
+        if (eligibleSchedules.Count == 0)
         {
-            return 0;
+            return new KytGenerationResult([], 0, 0);
         }
 
-        if (schedules.Count == 0)
+        var plannedKyts = new List<PlannedKyt>(eligibleSchedules.Count + (eligibleSchedules.Count / 8));
+        var sequence = 0;
+
+        foreach (var schedule in eligibleSchedules)
         {
-            throw new InvalidOperationException("Tidak ada data RepairSchedule dummy yang tersedia untuk membuat KYTReport.");
+            var template = DummyScenarioCatalog.Scenarios[schedule.ScenarioIndex];
+            var timing = DummyScenarioCatalog.GetTimingBudget(schedule.Severity, random);
+            var creatorId = PickUserId(departmentCreators, fallbackUserIds, random);
+            var reviewerId = PickUserId(departmentReviewers, fallbackUserIds, random);
+
+            if (schedule.Lifecycle == BreakdownLifecycle.CompletedWithKytRevision)
+            {
+                // 1. KYT awal ditolak karena kontrol risiko perlu dilengkapi
+                sequence++;
+                var firstCreatedAt = DummyScenarioCatalog.ClampTimestamp(
+                    schedule.CreatedAt.AddMinutes(timing.KytCreateDelayMinutes),
+                    schedule.CreatedAt.AddMinutes(3),
+                    schedule.MaxCycleEndUtc.AddMinutes(-20));
+
+                plannedKyts.Add(new PlannedKyt(
+                    Schedule: schedule,
+                    Template: template,
+                    CreatorId: creatorId,
+                    ReviewerId: reviewerId,
+                    CreatedAt: firstCreatedAt,
+                    ApprovedAt: firstCreatedAt,
+                    ApprovalStatus: false,
+                    IsApprovedFinal: false,
+                    Description: DummyScenarioCatalog.Truncate(
+                        $"{options.DummyMarker} [KYT-{sequence:D6}] [REVISI-1][{schedule.Category}] Identifikasi bahaya awal (perlu penambahan mitigasi LOTO).",
+                        MaxTextLength)));
+
+                // 2. KYT revisi disetujui
+                sequence++;
+                var secondCreatedAt = DummyScenarioCatalog.ClampTimestamp(
+                    firstCreatedAt.AddMinutes(random.Next(15, 60)),
+                    firstCreatedAt.AddMinutes(4),
+                    schedule.MaxCycleEndUtc.AddMinutes(-12));
+
+                var approvedAt = DummyScenarioCatalog.ClampTimestamp(
+                    secondCreatedAt.AddMinutes(timing.KytReviewDelayMinutes),
+                    secondCreatedAt.AddMinutes(2),
+                    schedule.MaxCycleEndUtc.AddMinutes(-8));
+
+                plannedKyts.Add(new PlannedKyt(
+                    Schedule: schedule,
+                    Template: template,
+                    CreatorId: creatorId,
+                    ReviewerId: reviewerId,
+                    CreatedAt: secondCreatedAt,
+                    ApprovedAt: approvedAt,
+                    ApprovalStatus: true,
+                    IsApprovedFinal: true,
+                    Description: DummyScenarioCatalog.Truncate(
+                        $"{options.DummyMarker} [KYT-{sequence:D6}] [REVISI-OK][{schedule.Category}] Analisis keselamatan kerja terverifikasi untuk perbaikan {schedule.Severity}.",
+                        MaxTextLength)));
+            }
+            else
+            {
+                sequence++;
+                var createdAt = DummyScenarioCatalog.ClampTimestamp(
+                    schedule.CreatedAt.AddMinutes(timing.KytCreateDelayMinutes),
+                    schedule.CreatedAt.AddMinutes(3),
+                    schedule.MaxCycleEndUtc.AddMinutes(-12));
+
+                bool? approvalStatus = schedule.Lifecycle switch
+                {
+                    BreakdownLifecycle.PendingKyt => null,
+                    BreakdownLifecycle.RejectedKyt => false,
+                    _ => true
+                };
+
+                int? effectiveReviewerId = approvalStatus.HasValue ? reviewerId : null;
+                var approvedAt = approvalStatus == true
+                    ? DummyScenarioCatalog.ClampTimestamp(
+                        createdAt.AddMinutes(timing.KytReviewDelayMinutes),
+                        createdAt.AddMinutes(2),
+                        schedule.MaxCycleEndUtc.AddMinutes(-8))
+                    : createdAt;
+
+                plannedKyts.Add(new PlannedKyt(
+                    Schedule: schedule,
+                    Template: template,
+                    CreatorId: creatorId,
+                    ReviewerId: effectiveReviewerId,
+                    CreatedAt: createdAt,
+                    ApprovedAt: approvedAt,
+                    ApprovalStatus: approvalStatus,
+                    IsApprovedFinal: approvalStatus == true,
+                    Description: DummyScenarioCatalog.Truncate(
+                        $"{options.DummyMarker} [KYT-{sequence:D6}] [{schedule.Category}][{schedule.Severity}] Pemeriksaan keselamatan kerja pra-eksekusi perbaikan.",
+                        MaxTextLength)));
+            }
         }
 
-        var approvedSchedules = schedules.Where(s => s.ApprovalStatus == true).ToList();
-        var candidateSchedules = approvedSchedules.Count > 0 ? approvedSchedules : schedules;
-        var departmentMap = candidateSchedules.ToDictionary(s => s.ScheduleId, s => s.DepartmentId);
-
-        var nowUtc = DateTime.UtcNow;
         var effectiveBatchSize = Math.Min(options.BatchSize, MaxRowsPerSqlCommand);
-        var totalInserted = 0;
+        var approvedKyts = new List<GeneratedKytReportRef>();
+        var totalKytInserted = 0;
+        var totalTechLinksInserted = 0;
 
-        for (var offset = 0; offset < options.KytReportCount; offset += effectiveBatchSize)
+        for (var offset = 0; offset < plannedKyts.Count; offset += effectiveBatchSize)
         {
-            var currentBatchSize = Math.Min(effectiveBatchSize, options.KytReportCount - offset);
+            var currentBatchSize = Math.Min(effectiveBatchSize, plannedKyts.Count - offset);
             var batch = new List<KYTReport>(currentBatchSize);
 
             for (var i = 0; i < currentBatchSize; i++)
             {
-                var sequence = offset + i + 1;
-                var schedule = (offset + i) < candidateSchedules.Count
-                    ? candidateSchedules[offset + i]
-                    : candidateSchedules[random.Next(candidateSchedules.Count)];
-
-                var creatorId = PickUserId(creatorsByDepartment, schedule.DepartmentId, fallbackUserIds, random);
-                var approvalStatus = PickApprovalStatus(random);
-                int? reviewedById = approvalStatus.HasValue
-                    ? PickUserId(reviewersByDepartment, schedule.DepartmentId, fallbackUserIds, random)
-                    : null;
-
-                var createdAt = ClampToNow(schedule.CreatedAt.AddMinutes(random.Next(10, 180)), nowUtc);
+                var plan = plannedKyts[offset + i];
+                var t = plan.Template;
 
                 batch.Add(new KYTReport
                 {
-                    ScheduleId = schedule.ScheduleId,
-                    CreatedById = creatorId,
-                    CreatedAt = createdAt,
-                    ApprovalStatus = approvalStatus,
-                    DangerousMode = random.Next(1, 5),
-                    PrepareProcess = "Isolasi sumber energi listrik, hidrolik, dan pneumatik (LOTO).",
-                    PreparePrediction = "Potensi energi tersisa pada aktuator dan sirkuit kontrol.",
-                    PrepareControl = "Pasang gembok LOTO dan verifikasi zero-energy state.",
-                    MainProcess = "Pembongkaran modul rusak dan pemasangan suku cadang pengganti.",
-                    MainPrediction = "Risiko terjepit komponen berat atau kontak permukaan panas.",
-                    MainControl = "Gunakan APD lengkap, sarung tangan mekanik, dan penahan beban.",
-                    ConfirmProcess = "Uji operasi tanpa beban dan inspeksi kebocoran/getaran.",
-                    ConfirmPrediction = "Risiko komponen belum terkunci sempurna saat start awal.",
-                    ConfirmControl = "Pastikan seluruh cover pengaman terpasang sebelum energizing.",
-                    Analysis = "Degradasi komponen akibat beban siklus operasi berkelanjutan.",
-                    Description = $"{options.DummyMarker} [KYT-{sequence:D6}] Analisis keselamatan kerja perbaikan mesin.",
-                    Action = "Penggantian komponen aus, pelumasan ulang, dan kalibrasi sensor.",
-                    ReviewedById = reviewedById
+                    ScheduleId = plan.Schedule.ScheduleId,
+                    CreatedById = plan.CreatorId,
+                    CreatedAt = plan.CreatedAt,
+                    ApprovalStatus = plan.ApprovalStatus,
+                    DangerousMode = (int)plan.Schedule.Severity,
+                    PrepareProcess = DummyScenarioCatalog.Truncate(t.PrepareProcess, MaxTextLength),
+                    PreparePrediction = DummyScenarioCatalog.Truncate(t.PreparePrediction, MaxTextLength),
+                    PrepareControl = DummyScenarioCatalog.Truncate(t.PrepareControl, MaxTextLength),
+                    MainProcess = DummyScenarioCatalog.Truncate(t.MainProcess, MaxTextLength),
+                    MainPrediction = DummyScenarioCatalog.Truncate(t.MainPrediction, MaxTextLength),
+                    MainControl = DummyScenarioCatalog.Truncate(t.MainControl, MaxTextLength),
+                    ConfirmProcess = DummyScenarioCatalog.Truncate(t.ConfirmProcess, MaxTextLength),
+                    ConfirmPrediction = DummyScenarioCatalog.Truncate(t.ConfirmPrediction, MaxTextLength),
+                    ConfirmControl = DummyScenarioCatalog.Truncate(t.ConfirmControl, MaxTextLength),
+                    Analysis = DummyScenarioCatalog.Truncate(t.RootCauseAnalysis, MaxTextLength),
+                    Description = plan.Description,
+                    Action = DummyScenarioCatalog.Truncate(t.CorrectiveAction, MaxTextLength),
+                    ReviewedById = plan.ReviewerId
                 });
             }
 
             context.KYTReports.AddRange(batch);
             await context.SaveChangesAsync(cancellationToken);
 
-            // Tambahkan relasi teknisi pelaksana KYT untuk setiap KYTReport yang baru tersimpan
             var technicianLinks = new List<KYTReportTechnician>(batch.Count * 2);
-            foreach (var kyt in batch)
+
+            for (var i = 0; i < batch.Count; i++)
             {
-                var deptId = departmentMap[kyt.ScheduleId];
-                if (!techniciansByDepartment.TryGetValue(deptId, out var deptTechs) || deptTechs.Count == 0)
+                var entity = batch[i];
+                var plan = plannedKyts[offset + i];
+
+                if (departmentTechnicians.Count > 0)
                 {
-                    continue;
+                    var assignedTechIds = PickDistinctTechnicians(
+                        departmentTechnicians,
+                        plan.Schedule.Severity,
+                        random);
+
+                    foreach (var techId in assignedTechIds)
+                    {
+                        technicianLinks.Add(new KYTReportTechnician
+                        {
+                            KytId = entity.KytId,
+                            TechnicianId = techId
+                        });
+                    }
                 }
 
-                var firstTech = deptTechs[random.Next(deptTechs.Count)];
-                technicianLinks.Add(new KYTReportTechnician
+                if (plan.IsApprovedFinal)
                 {
-                    KytId = kyt.KytId,
-                    TechnicianId = firstTech
-                });
-
-                if (deptTechs.Count > 1 && random.Next(100) < 50)
-                {
-                    var secondTech = deptTechs.First(id => id != firstTech);
-                    technicianLinks.Add(new KYTReportTechnician
-                    {
-                        KytId = kyt.KytId,
-                        TechnicianId = secondTech
-                    });
+                    approvedKyts.Add(new GeneratedKytReportRef(
+                        KytId: entity.KytId,
+                        ScheduleId: plan.Schedule.ScheduleId,
+                        ReportId: plan.Schedule.ReportId,
+                        MachineId: plan.Schedule.MachineId,
+                        DepartmentId: plan.Schedule.DepartmentId,
+                        KytCreatedAt: entity.CreatedAt,
+                        KytApprovedAt: plan.ApprovedAt,
+                        Severity: plan.Schedule.Severity,
+                        Lifecycle: plan.Schedule.Lifecycle,
+                        MaxCycleEndUtc: plan.Schedule.MaxCycleEndUtc));
                 }
             }
 
@@ -114,40 +208,67 @@ public sealed class KytReportGenerator
             {
                 context.KYTReportTechnicians.AddRange(technicianLinks);
                 await context.SaveChangesAsync(cancellationToken);
+                totalTechLinksInserted += technicianLinks.Count;
             }
 
-            totalInserted += batch.Count;
+            totalKytInserted += batch.Count;
             context.ChangeTracker.Clear();
         }
 
-        return totalInserted;
+        return new KytGenerationResult(
+            ApprovedKyts: approvedKyts,
+            TotalKytReportsInserted: totalKytInserted,
+            TotalKytTechniciansInserted: totalTechLinksInserted);
     }
 
-    private static DateTime ClampToNow(DateTime candidate, DateTime nowUtc)
-        => candidate > nowUtc ? nowUtc : candidate;
-
-    private static bool? PickApprovalStatus(Random random)
+    private static List<int> PickDistinctTechnicians(
+        IReadOnlyList<int> departmentTechnicians,
+        FailureSeverity severity,
+        Random random)
     {
-        var roll = random.Next(100);
-        return roll switch
+        var desiredCount = severity switch
         {
-            < 85 => true,
-            < 95 => null,
-            _ => false
+            FailureSeverity.Ringan => 1,
+            FailureSeverity.Sedang => random.Next(100) < 60 ? 1 : 2,
+            FailureSeverity.Berat => random.Next(100) < 75 ? 2 : 3,
+            _ => random.Next(100) < 40 ? 2 : 3
         };
+
+        var count = Math.Min(desiredCount, departmentTechnicians.Count);
+        var pool = departmentTechnicians.ToArray();
+
+        // Partial Fisher-Yates shuffle agar tidak ada duplikasi TechnicianId
+        for (var i = 0; i < count; i++)
+        {
+            var swapIndex = random.Next(i, pool.Length);
+            (pool[i], pool[swapIndex]) = (pool[swapIndex], pool[i]);
+        }
+
+        var selected = new List<int>(count);
+        for (var i = 0; i < count; i++)
+        {
+            selected.Add(pool[i]);
+        }
+
+        return selected;
     }
 
     private static int PickUserId(
-        IReadOnlyDictionary<int, IReadOnlyList<int>> usersByDepartment,
-        int departmentId,
+        IReadOnlyList<int> departmentUsers,
         IReadOnlyList<int> fallbackUserIds,
         Random random)
-    {
-        if (usersByDepartment.TryGetValue(departmentId, out var deptUsers) && deptUsers.Count > 0)
-        {
-            return deptUsers[random.Next(deptUsers.Count)];
-        }
+        => departmentUsers.Count > 0
+            ? departmentUsers[random.Next(departmentUsers.Count)]
+            : fallbackUserIds[random.Next(fallbackUserIds.Count)];
 
-        return fallbackUserIds[random.Next(fallbackUserIds.Count)];
-    }
+    private sealed record PlannedKyt(
+        GeneratedRepairScheduleRef Schedule,
+        DamageScenarioTemplate Template,
+        int CreatorId,
+        int? ReviewerId,
+        DateTime CreatedAt,
+        DateTime ApprovedAt,
+        bool? ApprovalStatus,
+        bool IsApprovedFinal,
+        string Description);
 }
