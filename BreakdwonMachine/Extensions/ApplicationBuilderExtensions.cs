@@ -1,7 +1,9 @@
 ﻿using BreakdwonMachine.Data;
 using BreakdwonMachine.Entities;
+using BreakdwonMachine.Options;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 
 namespace BreakdwonMachine.Extensions;
 
@@ -40,7 +42,7 @@ public static class ApplicationBuilderExtensions
 
         if (isDevOrTesting)
         {
-            app.UseCors("DevAndTestingCors");
+            app.UseCors(CorsPolicies.DevAndTesting);
             app.UseSwagger();
             app.UseSwaggerUI();
 
@@ -48,6 +50,10 @@ public static class ApplicationBuilderExtensions
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
             await DbSeeder.SeedAsync(context, passwordHasher);
+        }
+        else if (app.Services.GetRequiredService<IOptions<WebClientOptions>>().Value.AllowedOrigins.Length > 0)
+        {
+            app.UseCors(CorsPolicies.WebClient);
         }
 
         app.UseAuthentication();

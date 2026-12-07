@@ -10,9 +10,9 @@ namespace BreakdwonMachine.Repositories;
 public sealed class DashboardRepository(AppDbContext context) : IDashboardRepository
 {
     public async Task<IReadOnlyList<MachineStatusCountRow>> GetMachineStatusCountsAsync(
+        DashboardScope scope,
         CancellationToken cancellationToken = default)
-        => await context.Machines
-            .AsNoTracking()
+        => await QueryScopedMachines(scope)
             .GroupBy(m => m.Status)
             .Select(g => new MachineStatusCountRow
             {
@@ -22,11 +22,12 @@ public sealed class DashboardRepository(AppDbContext context) : IDashboardReposi
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<TrendBucketCountRow>> GetBreakdownTrendRowsAsync(
+        DashboardScope scope,
         DateTime fromUtc,
         DateTime toUtc,
         int bucketMinutes,
         CancellationToken cancellationToken = default)
-        => await QueryValidBreakdowns(fromUtc, toUtc)
+        => await QueryValidBreakdowns(scope, fromUtc, toUtc)
             .GroupBy(dr => EF.Functions.DateDiffMinute(fromUtc, dr.ReportedAt) / bucketMinutes)
             .Select(g => new TrendBucketCountRow
             {
@@ -36,6 +37,7 @@ public sealed class DashboardRepository(AppDbContext context) : IDashboardReposi
             .ToListAsync(cancellationToken);
 
     public async Task<(int Total, IReadOnlyList<LineBreakdownCountRow> Rows)> GetBreakdownByLineAsync(
+        DashboardScope scope,
         DateTime fromUtc,
         DateTime toUtc,
         int maxLines,
@@ -46,50 +48,40 @@ public sealed class DashboardRepository(AppDbContext context) : IDashboardReposi
             return (0, []);
         }
 
-        var rows = await context.Database
-            .SqlQuery<LineBreakdownWithTotalRow>($"""
-                SELECT
-                    lb.LineId AS LineId,
-                    l.Name AS LineName,
-                    d.Name AS DepartmentName,
-                    lb.BreakdownCount AS [Count],
-                    SUM(lb.BreakdownCount) OVER() AS TotalCount
-                FROM (
-                    SELECT dr.line_id AS LineId, COUNT(*) AS BreakdownCount
-                    FROM DamageReports AS dr
-                    WHERE (dr.status <> CAST(0 AS bit) OR dr.status IS NULL)
-                      AND dr.reported_at >= {fromUtc}
-                      AND dr.reported_at <= {toUtc}
-                    GROUP BY dr.line_id
-                ) AS lb
-                INNER JOIN Lines AS l ON lb.LineId = l.Id
-                INNER JOIN Departments AS d ON l.DepartmentId = d.Id
-                """)
-            .OrderByDescending(x => x.Count)
-            .ThenBy(x => x.LineName)
-            .Take(maxLines)
+        var rows = await QueryValidBreakdowns(scope, fromUtc, toUtc)
+            .GroupBy(dr => dr.LineId)
+            .Select(g => new { LineId = g.Key, Count = g.Count() })
+            .Join(
+                context.Lines.AsNoTracking(),
+                agg => agg.LineId,
+                line => line.Id,
+                (agg, line) => new LineBreakdownCountRow
+                {
+                    LineId = agg.LineId,
+                    LineName = line.Name,
+                    DepartmentName = line.Department.Name,
+                    Count = agg.Count
+                })
             .ToListAsync(cancellationToken);
 
-        var total = rows.Count > 0 ? rows[0].TotalCount : 0;
-        var items = rows
-            .Select(r => new LineBreakdownCountRow
-            {
-                LineId = r.LineId,
-                LineName = r.LineName,
-                DepartmentName = r.DepartmentName,
-                Count = r.Count
-            })
+        var total = rows.Sum(r => r.Count);
+
+        var top = rows
+            .OrderByDescending(r => r.Count)
+            .ThenBy(r => r.LineName, StringComparer.OrdinalIgnoreCase)
+            .Take(maxLines)
             .ToList();
 
-        return (total, items);
+        return (total, top);
     }
 
     public async Task<IReadOnlyList<MachineRepairDurationRow>> GetRepairTechnicianRowsAsync(
+        DashboardScope scope,
         DateTime fromUtc,
         DateTime toUtc,
         int maxMachines,
         CancellationToken cancellationToken = default)
-        => await QueryCompletedRepairLogs(fromUtc, toUtc)
+        => await QueryCompletedRepairLogs(scope, fromUtc, toUtc)
             .Where(rl => rl.KytApprovalTime != null)
             .GroupBy(rl => rl.DamageReport.MachineId)
             .Select(g => new
@@ -115,11 +107,12 @@ public sealed class DashboardRepository(AppDbContext context) : IDashboardReposi
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<MachineRepairDurationRow>> GetRepairTotalRowsAsync(
+        DashboardScope scope,
         DateTime fromUtc,
         DateTime toUtc,
         int maxMachines,
         CancellationToken cancellationToken = default)
-        => await QueryCompletedRepairLogs(fromUtc, toUtc)
+        => await QueryCompletedRepairLogs(scope, fromUtc, toUtc)
             .GroupBy(rl => rl.DamageReport.MachineId)
             .Select(g => new
             {
@@ -143,16 +136,63 @@ public sealed class DashboardRepository(AppDbContext context) : IDashboardReposi
             .Take(maxMachines)
             .ToListAsync(cancellationToken);
 
-    private IQueryable<DamageReport> QueryValidBreakdowns(DateTime fromUtc, DateTime toUtc)
-        => context.DamageReports
-            .AsNoTracking()
-            .Where(DashboardMappings.IsValidBreakdownExpression)
-            .Where(dr => dr.ReportedAt >= fromUtc && dr.ReportedAt <= toUtc);
+    private IQueryable<Machine> QueryScopedMachines(DashboardScope scope)
+    {
+        var query = context.Machines.AsNoTracking();
 
-    private IQueryable<RepairLog> QueryCompletedRepairLogs(DateTime fromUtc, DateTime toUtc)
-        => context.RepairLogs
+        if (scope.DepartmentId is int departmentId)
+        {
+            query = scope.LineId is int lineId
+                ? query.Where(m => m.MachineLines.Any(ml =>
+                    ml.LineId == lineId && ml.Line.DepartmentId == departmentId))
+                : query.Where(m => m.MachineLines.Any(ml =>
+                    ml.Line.DepartmentId == departmentId));
+        }
+
+        return query;
+    }
+
+    private IQueryable<DamageReport> QueryValidBreakdowns(DashboardScope scope, DateTime fromUtc, DateTime toUtc)
+        => ApplyScope(
+            context.DamageReports
+                .AsNoTracking()
+                .Where(DashboardMappings.IsValidBreakdownExpression)
+                .Where(dr => dr.ReportedAt >= fromUtc && dr.ReportedAt <= toUtc),
+            scope);
+
+    private IQueryable<RepairLog> QueryCompletedRepairLogs(DashboardScope scope, DateTime fromUtc, DateTime toUtc)
+    {
+        var query = context.RepairLogs
             .AsNoTracking()
             .Where(rl => rl.RepairCompletionTime != null &&
                          rl.RepairCompletionTime >= fromUtc &&
                          rl.RepairCompletionTime <= toUtc);
+
+        if (scope.DepartmentId is int departmentId)
+        {
+            query = query.Where(rl => rl.DamageReport.DepartmentId == departmentId);
+        }
+
+        if (scope.LineId is int lineId)
+        {
+            query = query.Where(rl => rl.DamageReport.LineId == lineId);
+        }
+
+        return query;
+    }
+
+    private static IQueryable<DamageReport> ApplyScope(IQueryable<DamageReport> query, DashboardScope scope)
+    {
+        if (scope.DepartmentId is int departmentId)
+        {
+            query = query.Where(dr => dr.DepartmentId == departmentId);
+        }
+
+        if (scope.LineId is int lineId)
+        {
+            query = query.Where(dr => dr.LineId == lineId);
+        }
+
+        return query;
+    }
 }

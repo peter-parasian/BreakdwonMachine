@@ -14,16 +14,34 @@ public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refresh
 
         builder.Property(rt => rt.TokenHash)
             .IsRequired()
-            .HasMaxLength(128);
+            .HasMaxLength(128)
+            .IsUnicode(false);
 
         builder.Property(rt => rt.ReplacedByTokenHash)
-            .HasMaxLength(128);
+            .HasMaxLength(128)
+            .IsUnicode(false);
 
         builder.Property(rt => rt.ExpiresAt)
             .IsRequired();
 
         builder.Property(rt => rt.CreatedAt)
             .IsRequired();
+
+        builder.Property(rt => rt.ClientType)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .IsUnicode(false);
+
+        builder.Property(rt => rt.UserAgent)
+            .HasMaxLength(256);
+
+        builder.Property(rt => rt.IpAddress)
+            .HasMaxLength(45)
+            .IsUnicode(false);
+
+        builder.Property(rt => rt.RowVersion)
+            .IsRowVersion();
 
         builder.HasIndex(rt => rt.TokenHash)
             .IsUnique();

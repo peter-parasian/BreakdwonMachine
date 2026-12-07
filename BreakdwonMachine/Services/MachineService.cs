@@ -126,8 +126,15 @@ public sealed class MachineService(
         machine.Status = normalizedStatus;
         machine.UpdatedAt = DateTime.UtcNow;
 
-        machine.MachineLines.Clear();
-        foreach (var item in validatedLines)
+        var targetLineIds = validatedLines.Select(ml => ml.LineId).ToHashSet();
+
+        foreach (var existing in machine.MachineLines.Where(ml => !targetLineIds.Contains(ml.LineId)).ToList())
+        {
+            machine.MachineLines.Remove(existing);
+        }
+
+        var existingLineIds = machine.MachineLines.Select(ml => ml.LineId).ToHashSet();
+        foreach (var item in validatedLines.Where(ml => !existingLineIds.Contains(ml.LineId)))
         {
             machine.MachineLines.Add(item);
         }

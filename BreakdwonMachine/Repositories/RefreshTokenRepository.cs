@@ -1,5 +1,6 @@
 ﻿using BreakdwonMachine.Data;
 using BreakdwonMachine.Entities;
+using BreakdwonMachine.Exceptions;
 using BreakdwonMachine.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,7 +28,16 @@ public sealed class RefreshTokenRepository(AppDbContext context) : IRefreshToken
         CancellationToken cancellationToken = default)
     {
         context.RefreshTokens.Add(newToken);
-        await context.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Token yang sama sudah dirotasi oleh request paralel (mis. dua tab).
+            throw new ConflictException("Refresh token sedang digunakan oleh permintaan lain. Silakan coba lagi.");
+        }
     }
 
     public Task RevokeAsync(RefreshToken token, CancellationToken cancellationToken = default)

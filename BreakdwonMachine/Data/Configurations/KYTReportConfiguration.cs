@@ -101,7 +101,6 @@ public sealed class KYTReportConfiguration : IEntityTypeConfiguration<KYTReport>
             .IncludeProperties(k => k.ApprovalStatus);
         builder.HasIndex(k => k.CreatedById);
         builder.HasIndex(k => k.ReviewedById);
-        builder.HasIndex(k => k.ApprovalStatus);
         builder.HasIndex(k => k.CreatedAt)
             .IncludeProperties(k => new { k.ScheduleId, k.ApprovalStatus });
 

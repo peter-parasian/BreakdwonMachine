@@ -33,7 +33,7 @@ namespace BreakdwonMachine.Data.Migrations
                     Id = table.Column<int>(type: "int", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
                     Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
-                    Status = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                    Status = table.Column<string>(type: "varchar(50)", unicode: false, maxLength: 50, nullable: true),
                     CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
                 },
@@ -99,7 +99,7 @@ namespace BreakdwonMachine.Data.Migrations
                     PasswordHash = table.Column<string>(type: "nvarchar(512)", maxLength: 512, nullable: true),
                     AvatarUrl = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
                     Phone = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: true),
-                    Role = table.Column<string>(type: "nvarchar(30)", maxLength: 30, nullable: false),
+                    Role = table.Column<string>(type: "varchar(30)", unicode: false, maxLength: 30, nullable: false),
                     IsVerified = table.Column<bool>(type: "bit", nullable: false),
                     DepartmentId = table.Column<int>(type: "int", nullable: true),
                     LineId = table.Column<int>(type: "int", nullable: true),
@@ -173,10 +173,10 @@ namespace BreakdwonMachine.Data.Migrations
                     Id = table.Column<int>(type: "int", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
                     RecipientUserId = table.Column<int>(type: "int", nullable: false),
-                    Type = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                    Type = table.Column<string>(type: "varchar(50)", unicode: false, maxLength: 50, nullable: false),
                     Title = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     Message = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: false),
-                    ReferenceType = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                    ReferenceType = table.Column<string>(type: "varchar(50)", unicode: false, maxLength: 50, nullable: false),
                     ReferenceId = table.Column<int>(type: "int", nullable: false),
                     IsRead = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
                     ReadAt = table.Column<DateTime>(type: "datetime2", nullable: true),
@@ -200,11 +200,15 @@ namespace BreakdwonMachine.Data.Migrations
                     Id = table.Column<int>(type: "int", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
                     UserId = table.Column<int>(type: "int", nullable: false),
-                    TokenHash = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: false),
+                    TokenHash = table.Column<string>(type: "varchar(128)", unicode: false, maxLength: 128, nullable: false),
                     ExpiresAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     RevokedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    ReplacedByTokenHash = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true)
+                    ReplacedByTokenHash = table.Column<string>(type: "varchar(128)", unicode: false, maxLength: 128, nullable: true),
+                    ClientType = table.Column<string>(type: "varchar(20)", unicode: false, maxLength: 20, nullable: false),
+                    UserAgent = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+                    IpAddress = table.Column<string>(type: "varchar(45)", unicode: false, maxLength: 45, nullable: true),
+                    RowVersion = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false)
                 },
                 constraints: table =>
                 {
@@ -344,12 +348,14 @@ namespace BreakdwonMachine.Data.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_DamageReports_department_id_line_id_reported_at",
                 table: "DamageReports",
-                columns: new[] { "department_id", "line_id", "reported_at" });
+                columns: new[] { "department_id", "line_id", "reported_at" })
+                .Annotation("SqlServer:Include", new[] { "status" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_DamageReports_department_id_reported_at",
                 table: "DamageReports",
-                columns: new[] { "department_id", "reported_at" });
+                columns: new[] { "department_id", "reported_at" })
+                .Annotation("SqlServer:Include", new[] { "status", "line_id" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_DamageReports_line_id",
@@ -379,20 +385,10 @@ namespace BreakdwonMachine.Data.Migrations
                 column: "reported_by");
 
             migrationBuilder.CreateIndex(
-                name: "IX_DamageReports_status",
-                table: "DamageReports",
-                column: "status");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_Departments_Name",
                 table: "Departments",
                 column: "Name",
                 unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_KYTReports_approval_status",
-                table: "KYTReports",
-                column: "approval_status");
 
             migrationBuilder.CreateIndex(
                 name: "IX_KYTReports_created_at",
@@ -439,25 +435,16 @@ namespace BreakdwonMachine.Data.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_Machines_Status",
-                table: "Machines",
-                column: "Status");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_Notifications_RecipientUserId_CreatedAt",
                 table: "Notifications",
-                columns: new[] { "RecipientUserId", "CreatedAt" });
+                columns: new[] { "RecipientUserId", "CreatedAt" })
+                .Annotation("SqlServer:Include", new[] { "IsRead" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_Notifications_RecipientUserId_CreatedAt_Unread",
                 table: "Notifications",
                 columns: new[] { "RecipientUserId", "CreatedAt" },
                 filter: "[IsRead] = 0");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Notifications_RecipientUserId_IsRead_CreatedAt",
-                table: "Notifications",
-                columns: new[] { "RecipientUserId", "IsRead", "CreatedAt" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_Notifications_RecipientUserId_Type_ReferenceId",
@@ -480,11 +467,6 @@ namespace BreakdwonMachine.Data.Migrations
                 name: "IX_RefreshTokens_UserId_RevokedAt_ExpiresAt",
                 table: "RefreshTokens",
                 columns: new[] { "UserId", "RevokedAt", "ExpiresAt" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_RepairLogs_approval_status",
-                table: "RepairLogs",
-                column: "approval_status");
 
             migrationBuilder.CreateIndex(
                 name: "IX_RepairLogs_kyt_approval_time",
@@ -511,11 +493,6 @@ namespace BreakdwonMachine.Data.Migrations
                 column: "report_id",
                 filter: "[approval_status] = 1 AND [kyt_approval_time] IS NOT NULL AND [repair_completion_time] IS NOT NULL")
                 .Annotation("SqlServer:Include", new[] { "kyt_approval_time", "repair_completion_time" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_RepairSchedules_approval_status",
-                table: "RepairSchedules",
-                column: "approval_status");
 
             migrationBuilder.CreateIndex(
                 name: "IX_RepairSchedules_created_at",

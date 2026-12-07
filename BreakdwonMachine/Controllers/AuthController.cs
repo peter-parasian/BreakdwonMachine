@@ -3,11 +3,10 @@ using BreakdwonMachine.Dtos.Common;
 using BreakdwonMachine.Dtos.Departments;
 using BreakdwonMachine.Dtos.Lines;
 using BreakdwonMachine.Dtos.Users;
+using BreakdwonMachine.Entities;
 using BreakdwonMachine.Interfaces;
-using BreakdwonMachine.Options;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 
 namespace BreakdwonMachine.Controllers;
 
@@ -17,12 +16,9 @@ public sealed class AuthController(
     IAuthService authService,
     IDepartmentService departmentService,
     ILineService lineService,
-    IOptions<JwtOptions> jwtOptions) : ControllerBase
+    IClientContextResolver clientContextResolver,
+    IRefreshTokenCookieService cookieService) : ControllerBase
 {
-    private const string RefreshTokenCookieName = "refresh_token";
-    private const string ClientTypeHeaderName = "X-Client-Type";
-    private const string WebClientType = "web";
-
     [AllowAnonymous]
     [HttpGet("departments")]
     [ProducesResponseType(typeof(PagedResponse<DepartmentResponse>), StatusCodes.Status200OK)]
@@ -65,8 +61,9 @@ public sealed class AuthController(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await authService.LoginAsync(request, cancellationToken);
-        return Ok(FormatTokenResponseForClient(result));
+        var client = clientContextResolver.Resolve(Request);
+        var result = await authService.LoginAsync(request, client, cancellationToken);
+        return Ok(DeliverTokens(result, client));
     }
 
     [AllowAnonymous]
@@ -74,13 +71,16 @@ public sealed class AuthController(
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<AuthResponse>> RefreshAsync(
         [FromBody] RefreshTokenRequest? request,
         CancellationToken cancellationToken)
     {
-        var rawToken = ResolveRefreshToken(request);
-        var result = await authService.RefreshTokenAsync(rawToken, cancellationToken);
-        return Ok(FormatTokenResponseForClient(result));
+        var client = clientContextResolver.Resolve(Request);
+        var rawToken = ResolveRefreshToken(client, request);
+
+        var result = await authService.RefreshTokenAsync(rawToken, client, cancellationToken);
+        return Ok(DeliverTokens(result, client));
     }
 
     [AllowAnonymous]
@@ -90,33 +90,40 @@ public sealed class AuthController(
         [FromBody] RefreshTokenRequest? request,
         CancellationToken cancellationToken)
     {
-        var rawToken = ResolveRefreshToken(request);
+        var client = clientContextResolver.Resolve(Request);
+        var rawToken = ResolveRefreshToken(client, request);
+
         await authService.LogoutAsync(rawToken, cancellationToken);
-        ClearRefreshTokenCookie();
+
+        if (client.ClientType == ClientType.Web)
+        {
+            cookieService.Delete(Response);
+        }
+
+        SetNoStore();
         return NoContent();
     }
 
-    private string? ResolveRefreshToken(RefreshTokenRequest? request)
-        => Request.Cookies.TryGetValue(RefreshTokenCookieName, out var cookieToken) && !string.IsNullOrWhiteSpace(cookieToken)
-            ? cookieToken
+    // Web -> refresh token HANYA dari HttpOnly cookie.
+    // Android -> refresh token HANYA dari body (disimpan di Encrypted Storage oleh aplikasi).
+    private string? ResolveRefreshToken(ClientContext client, RefreshTokenRequest? request)
+        => client.ClientType == ClientType.Web
+            ? cookieService.Read(Request)
             : request?.RefreshToken;
 
-    private AuthResponse FormatTokenResponseForClient(AuthResponse response)
+    private AuthResponse DeliverTokens(AuthResponse response, ClientContext client)
     {
-        var isWebClient = string.Equals(Request.Headers[ClientTypeHeaderName], WebClientType, StringComparison.OrdinalIgnoreCase);
-        if (!isWebClient || string.IsNullOrWhiteSpace(response.RefreshToken))
+        SetNoStore();
+
+        if (client.ClientType != ClientType.Web)
         {
             return response;
         }
 
-        Response.Cookies.Append(RefreshTokenCookieName, response.RefreshToken, new CookieOptions
+        if (!string.IsNullOrWhiteSpace(response.RefreshToken))
         {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Strict,
-            Path = "/api/v1/auth",
-            Expires = DateTimeOffset.UtcNow.AddDays(jwtOptions.Value.RefreshTokenDays)
-        });
+            cookieService.Append(Response, response.RefreshToken);
+        }
 
         return new AuthResponse
         {
@@ -128,17 +135,9 @@ public sealed class AuthController(
         };
     }
 
-    private void ClearRefreshTokenCookie()
+    private void SetNoStore()
     {
-        if (Request.Cookies.ContainsKey(RefreshTokenCookieName))
-        {
-            Response.Cookies.Delete(RefreshTokenCookieName, new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.Strict,
-                Path = "/api/v1/auth"
-            });
-        }
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers.Pragma = "no-cache";
     }
 }

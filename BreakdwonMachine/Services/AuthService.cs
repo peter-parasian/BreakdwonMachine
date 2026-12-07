@@ -55,7 +55,10 @@ public sealed class AuthService(
         return created!;
     }
 
-    public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
+    public async Task<AuthResponse> LoginAsync(
+        LoginRequest request,
+        ClientContext client,
+        CancellationToken cancellationToken = default)
     {
         var normalizedUserName = request.UserName.Trim().ToLowerInvariant();
         var user = await userRepository.GetTrackedByUserNameAsync(normalizedUserName, cancellationToken);
@@ -87,21 +90,18 @@ public sealed class AuthService(
 
         var now = DateTime.UtcNow;
         var rawRefreshToken = jwtTokenService.GenerateRefreshToken();
-        var refreshTokenEntity = new RefreshToken
-        {
-            UserId = user.Id,
-            TokenHash = jwtTokenService.HashToken(rawRefreshToken),
-            CreatedAt = now,
-            ExpiresAt = now.AddDays(_jwtOptions.RefreshTokenDays)
-        };
+        var refreshTokenEntity = CreateRefreshToken(user.Id, jwtTokenService.HashToken(rawRefreshToken), now, client);
 
         await refreshTokenRepository.AddAsync(refreshTokenEntity, cancellationToken);
-        logger.LogInformation("User {UserId} ({UserName}) berhasil login", user.Id, user.UserName);
+        logger.LogInformation("User {UserId} ({UserName}) berhasil login dari {ClientType}", user.Id, user.UserName, client.ClientType);
 
         return BuildAuthResponse(user, rawRefreshToken, user.ToResponse());
     }
 
-    public async Task<AuthResponse> RefreshTokenAsync(string? rawRefreshToken, CancellationToken cancellationToken = default)
+    public async Task<AuthResponse> RefreshTokenAsync(
+        string? rawRefreshToken,
+        ClientContext client,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(rawRefreshToken))
         {
@@ -117,6 +117,19 @@ public sealed class AuthService(
         }
 
         var now = DateTime.UtcNow;
+
+        // Token Web hanya boleh dipakai lewat cookie, token Android hanya lewat body.
+        // Ketidakcocokan berarti token bocor atau salah jalur, jadi dicabut.
+        if (existingToken.ClientType != client.ClientType)
+        {
+            logger.LogWarning(
+                "Refresh token milik {Expected} dipakai oleh klien {Actual} untuk User {UserId}",
+                existingToken.ClientType, client.ClientType, existingToken.UserId);
+
+            await refreshTokenRepository.RevokeByHashAsync(tokenHash, now, cancellationToken);
+            throw new UnauthorizedException("Refresh token tidak valid untuk jenis klien ini.");
+        }
+
         if (existingToken.RevokedAt.HasValue)
         {
             logger.LogWarning("Deteksi penggunaan ulang refresh token yang sudah dicabut untuk User {UserId}", existingToken.UserId);
@@ -142,16 +155,10 @@ public sealed class AuthService(
         existingToken.RevokedAt = now;
         existingToken.ReplacedByTokenHash = newTokenHash;
 
-        var replacementToken = new RefreshToken
-        {
-            UserId = existingToken.UserId,
-            TokenHash = newTokenHash,
-            CreatedAt = now,
-            ExpiresAt = now.AddDays(_jwtOptions.RefreshTokenDays)
-        };
+        var replacementToken = CreateRefreshToken(existingToken.UserId, newTokenHash, now, client);
 
         await refreshTokenRepository.RotateAsync(existingToken, replacementToken, cancellationToken);
-        logger.LogInformation("Refresh token berhasil dirotasi untuk User {UserId}", existingToken.UserId);
+        logger.LogInformation("Refresh token berhasil dirotasi untuk User {UserId} ({ClientType})", existingToken.UserId, client.ClientType);
 
         return BuildAuthResponse(existingToken.User, newRawRefreshToken, existingToken.User.ToResponse());
     }
@@ -171,6 +178,18 @@ public sealed class AuthService(
             logger.LogInformation("Refresh token dicabut saat logout ({AffectedRows} baris diperbarui)", affectedRows);
         }
     }
+
+    private RefreshToken CreateRefreshToken(int userId, string tokenHash, DateTime now, ClientContext client)
+        => new()
+        {
+            UserId = userId,
+            TokenHash = tokenHash,
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(_jwtOptions.RefreshTokenDays),
+            ClientType = client.ClientType,
+            UserAgent = client.UserAgent,
+            IpAddress = client.IpAddress
+        };
 
     private AuthResponse BuildAuthResponse(User user, string rawRefreshToken, UserResponse userResponse)
         => new()

@@ -17,7 +17,8 @@ public sealed class MachineConfiguration : IEntityTypeConfiguration<Machine>
             .HasMaxLength(100);
 
         builder.Property(m => m.Status)
-            .HasMaxLength(50);
+            .HasMaxLength(50)
+            .IsUnicode(false);
 
         builder.Property(m => m.CreatedAt)
             .IsRequired();
@@ -27,7 +28,5 @@ public sealed class MachineConfiguration : IEntityTypeConfiguration<Machine>
 
         builder.HasIndex(m => m.Name)
             .IsUnique();
-
-        builder.HasIndex(m => m.Status);
     }
 }

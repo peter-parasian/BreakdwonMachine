@@ -33,7 +33,6 @@ public sealed class RepairLogConfiguration : IEntityTypeConfiguration<RepairLog>
         builder.HasIndex(rl => rl.ReportId, "IX_RepairLogs_report_id_LatestValid")
             .IncludeProperties(rl => new { rl.KytApprovalTime, rl.RepairCompletionTime })
             .HasFilter("[approval_status] = 1 AND [kyt_approval_time] IS NOT NULL AND [repair_completion_time] IS NOT NULL");
-        builder.HasIndex(rl => rl.ApprovalStatus);
         builder.HasIndex(rl => rl.KytApprovalTime)
             .IncludeProperties(rl => new { rl.ReportId, rl.RepairCompletionTime });
         builder.HasIndex(rl => rl.RepairCompletionTime)

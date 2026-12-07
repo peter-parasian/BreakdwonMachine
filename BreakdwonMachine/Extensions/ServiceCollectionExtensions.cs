@@ -9,11 +9,13 @@ using BreakdwonMachine.Testing.DataGenerators;
 using BreakdwonMachine.Testing.DataGenerators.Generators;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Text;
 
 namespace BreakdwonMachine.Extensions;
@@ -33,6 +35,10 @@ public static class ServiceCollectionExtensions
         services.AddOptions<JwtOptions>()
             .Bind(configuration.GetSection(JwtOptions.SectionName))
             .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<WebClientOptions>()
+            .Bind(configuration.GetSection(WebClientOptions.SectionName))
             .ValidateOnStart();
 
         services.AddOptions<LocalTimeOptions>()
@@ -59,6 +65,10 @@ public static class ServiceCollectionExtensions
             {
                 options.EnableSensitiveDataLogging();
                 options.EnableDetailedErrors();
+            }
+            else
+            {
+                options.EnableThreadSafetyChecks(false);
             }
         });
 
@@ -107,9 +117,12 @@ public static class ServiceCollectionExtensions
                     UserRoles.LeaderMaintenance,
                     UserRoles.ManagerMaintenance));
 
+        services.AddMemoryCache();
         services.AddHttpContextAccessor();
         services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
+        services.AddSingleton<IClientContextResolver, ClientContextResolver>();
+        services.AddSingleton<IRefreshTokenCookieService, RefreshTokenCookieService>();
         services.AddSingleton<DashboardWindowCalculator>();
         services.AddSingleton<TimeRangeResolver>();
         services.AddSingleton<CursorCodec>();
@@ -141,7 +154,14 @@ public static class ServiceCollectionExtensions
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IMaintenanceExportService, MaintenanceExportService>();
 
-        services.AddResponseCompression(options => options.EnableForHttps = true);
+        services.AddResponseCompression(options =>
+        {
+            options.EnableForHttps = true;
+            options.Providers.Add<BrotliCompressionProvider>();
+            options.Providers.Add<GzipCompressionProvider>();
+        });
+        services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+        services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddProblemDetails(options =>
@@ -174,17 +194,32 @@ public static class ServiceCollectionExtensions
             });
         });
 
-        if (environment.IsDevelopment() || environment.IsEnvironment("Testing"))
+        var webClientOptions = configuration.GetSection(WebClientOptions.SectionName).Get<WebClientOptions>() ?? new();
+        var isDevOrTesting = environment.IsDevelopment() || environment.IsEnvironment("Testing");
+
+        services.AddCors(options =>
         {
-            services.AddCors(options =>
+            if (isDevOrTesting)
             {
-                options.AddPolicy("DevAndTestingCors", policy =>
+                options.AddPolicy(CorsPolicies.DevAndTesting, policy =>
                     policy.SetIsOriginAllowed(_ => true)
                           .AllowAnyHeader()
                           .AllowAnyMethod()
                           .AllowCredentials());
-            });
+            }
 
+            if (webClientOptions.AllowedOrigins.Length > 0)
+            {
+                options.AddPolicy(CorsPolicies.WebClient, policy =>
+                    policy.WithOrigins(webClientOptions.AllowedOrigins)
+                          .WithHeaders("Authorization", "Content-Type", "X-Client-Type")
+                          .WithMethods("GET", "POST", "PUT", "DELETE")
+                          .AllowCredentials());
+            }
+        });
+
+        if (isDevOrTesting)
+        {
             services.AddOptions<TestDataGeneratorOptions>()
                 .Bind(configuration.GetSection(TestDataGeneratorOptions.SectionName))
                 .ValidateDataAnnotations()

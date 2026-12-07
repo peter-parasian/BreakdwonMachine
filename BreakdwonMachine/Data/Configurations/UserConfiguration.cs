@@ -30,7 +30,8 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(u => u.Role)
             .IsRequired()
-            .HasMaxLength(30);
+            .HasMaxLength(30)
+            .IsUnicode(false);
 
         builder.Property(u => u.IsVerified)
             .IsRequired();

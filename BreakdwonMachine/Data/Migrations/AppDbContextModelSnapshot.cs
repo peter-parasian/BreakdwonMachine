@@ -71,13 +71,15 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.HasIndex("ReportedById");
 
-                    b.HasIndex("Status");
-
                     b.HasIndex("DepartmentId", "ReportedAt");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DepartmentId", "ReportedAt"), new[] { "Status", "LineId" });
 
                     b.HasIndex("MachineId", "ReportedAt");
 
                     b.HasIndex("DepartmentId", "LineId", "ReportedAt");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DepartmentId", "LineId", "ReportedAt"), new[] { "Status" });
 
                     b.HasIndex(new[] { "MachineId" }, "IX_DamageReports_machine_id_Open")
                         .HasFilter("[status] IS NULL");
@@ -219,8 +221,6 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.HasKey("KytId");
 
-                    b.HasIndex("ApprovalStatus");
-
                     b.HasIndex("CreatedAt");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedAt"), new[] { "ScheduleId", "ApprovalStatus" });
@@ -301,7 +301,8 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.Property<string>("Status")
                         .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(50)");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
@@ -310,8 +311,6 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.HasIndex("Name")
                         .IsUnique();
-
-                    b.HasIndex("Status");
 
                     b.ToTable("Machines", (string)null);
                 });
@@ -364,7 +363,8 @@ namespace BreakdwonMachine.Data.Migrations
                     b.Property<string>("ReferenceType")
                         .IsRequired()
                         .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(50)");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -374,13 +374,14 @@ namespace BreakdwonMachine.Data.Migrations
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(50)");
 
                     b.HasKey("Id");
 
                     b.HasIndex("RecipientUserId", "CreatedAt");
 
-                    b.HasIndex("RecipientUserId", "IsRead", "CreatedAt");
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("RecipientUserId", "CreatedAt"), new[] { "IsRead" });
 
                     b.HasIndex("RecipientUserId", "Type", "ReferenceId")
                         .IsUnique();
@@ -399,23 +400,46 @@ namespace BreakdwonMachine.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("ClientType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(45)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(45)");
+
                     b.Property<string>("ReplacedByTokenHash")
                         .HasMaxLength(128)
-                        .HasColumnType("nvarchar(128)");
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(128)");
 
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(128)
-                        .HasColumnType("nvarchar(128)");
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
 
                     b.Property<int>("UserId")
                         .HasColumnType("int");
@@ -458,8 +482,6 @@ namespace BreakdwonMachine.Data.Migrations
                         .HasColumnName("report_id");
 
                     b.HasKey("LogId");
-
-                    b.HasIndex("ApprovalStatus");
 
                     b.HasIndex("KytApprovalTime");
 
@@ -519,8 +541,6 @@ namespace BreakdwonMachine.Data.Migrations
 
                     b.HasKey("ScheduleId");
 
-                    b.HasIndex("ApprovalStatus");
-
                     b.HasIndex("CreatedAt");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedAt"), new[] { "ReportId", "ApprovalStatus" });
@@ -576,7 +596,8 @@ namespace BreakdwonMachine.Data.Migrations
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(30)
-                        .HasColumnType("nvarchar(30)");
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");

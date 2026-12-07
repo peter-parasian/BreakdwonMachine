@@ -81,9 +81,21 @@ public sealed class UserRepository(AppDbContext context) : IUserRepository
         CancellationToken cancellationToken = default)
     {
         var distinctIds = ids.Distinct().ToList();
+        if (distinctIds.Count == 0)
+        {
+            return [];
+        }
+
         return await context.Users
             .AsNoTracking()
             .Where(u => distinctIds.Contains(u.Id))
+            .Select(u => new User
+            {
+                Id = u.Id,
+                Name = u.Name,
+                Role = u.Role,
+                DepartmentId = u.DepartmentId
+            })
             .ToListAsync(cancellationToken);
     }
 

@@ -15,6 +15,7 @@ public sealed class DashboardController(IDashboardService dashboardService) : Co
     [HttpGet("machine-status")]
     [ProducesResponseType(typeof(MachineStatusResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<MachineStatusResponse>> GetMachineStatusAsync(CancellationToken cancellationToken)
         => Ok(await dashboardService.GetMachineStatusAsync(cancellationToken));
 
@@ -22,6 +23,7 @@ public sealed class DashboardController(IDashboardService dashboardService) : Co
     [ProducesResponseType(typeof(BreakdownTrendResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<BreakdownTrendResponse>> GetBreakdownTrendAsync(
         [FromQuery] DashboardPeriodFilterRequest filter,
         CancellationToken cancellationToken)
@@ -31,6 +33,7 @@ public sealed class DashboardController(IDashboardService dashboardService) : Co
     [ProducesResponseType(typeof(BreakdownByLineResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<BreakdownByLineResponse>> GetBreakdownByLineAsync(
         [FromQuery] BreakdownByLineFilterRequest filter,
         CancellationToken cancellationToken)
@@ -40,6 +43,7 @@ public sealed class DashboardController(IDashboardService dashboardService) : Co
     [ProducesResponseType(typeof(RepairDurationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<RepairDurationResponse>> GetRepairTechnicianAsync(
         [FromQuery] RepairDurationFilterRequest filter,
         CancellationToken cancellationToken)
@@ -49,6 +53,7 @@ public sealed class DashboardController(IDashboardService dashboardService) : Co
     [ProducesResponseType(typeof(RepairDurationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<RepairDurationResponse>> GetRepairTotalAsync(
         [FromQuery] RepairDurationFilterRequest filter,
         CancellationToken cancellationToken)

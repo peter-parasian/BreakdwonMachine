@@ -45,12 +45,13 @@ public sealed class DamageReportConfiguration : IEntityTypeConfiguration<DamageR
 
         builder.HasIndex(dr => dr.LineId);
         builder.HasIndex(dr => dr.ReportedById);
-        builder.HasIndex(dr => dr.Status);
         builder.HasIndex(dr => dr.ReportedAt)
             .IncludeProperties(dr => new { dr.Status, dr.LineId });
         builder.HasIndex(dr => new { dr.MachineId, dr.ReportedAt });
-        builder.HasIndex(dr => new { dr.DepartmentId, dr.ReportedAt });
-        builder.HasIndex(dr => new { dr.DepartmentId, dr.LineId, dr.ReportedAt });
+        builder.HasIndex(dr => new { dr.DepartmentId, dr.ReportedAt })
+            .IncludeProperties(dr => new { dr.Status, dr.LineId });
+        builder.HasIndex(dr => new { dr.DepartmentId, dr.LineId, dr.ReportedAt })
+            .IncludeProperties(dr => dr.Status);
         builder.HasIndex(dr => dr.MachineId, "IX_DamageReports_machine_id_Open")
             .HasFilter("[status] IS NULL");
 

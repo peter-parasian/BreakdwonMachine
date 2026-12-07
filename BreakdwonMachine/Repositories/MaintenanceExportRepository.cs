@@ -1,5 +1,6 @@
 ﻿using BreakdwonMachine.Data;
 using BreakdwonMachine.Dtos.MaintenanceExports;
+using BreakdwonMachine.Entities;
 using BreakdwonMachine.Interfaces;
 using BreakdwonMachine.Mappings;
 using Microsoft.EntityFrameworkCore;
@@ -14,26 +15,9 @@ public sealed class MaintenanceExportRepository(AppDbContext context) : IMainten
         DateTime? toUtcExclusive,
         CancellationToken cancellationToken = default)
     {
-        var query = context.KYTReports
-            .AsNoTracking()
-            .Where(k => k.ApprovalStatus == true)
-            .Where(k => k.ReviewedById != null)
-            .Where(k => k.RepairSchedule.ApprovalStatus == true)
-            .Where(k => k.RepairSchedule.DamageReport.Status == true)
-            .Where(k => k.RepairSchedule.DamageReport.DepartmentId == departmentId)
-            .Where(k => k.KYTReportTechnicians.Any());
+        var baseQuery = BuildBaseQuery(departmentId, fromUtc, toUtcExclusive);
 
-        if (fromUtc.HasValue)
-        {
-            query = query.Where(k => k.RepairSchedule.DamageReport.ReportedAt >= fromUtc.Value);
-        }
-
-        if (toUtcExclusive.HasValue)
-        {
-            query = query.Where(k => k.RepairSchedule.DamageReport.ReportedAt < toUtcExclusive.Value);
-        }
-
-        var candidates = await query
+        var candidates = await baseQuery
             .ProjectCandidateRows()
             .ToListAsync(cancellationToken);
 
@@ -42,22 +26,11 @@ public sealed class MaintenanceExportRepository(AppDbContext context) : IMainten
             return candidates;
         }
 
-        var kytIds = candidates
-            .Select(c => c.KytId)
-            .Distinct()
-            .ToList();
-
-        var technicianRows = await context.KYTReportTechnicians
-            .AsNoTracking()
-            .Where(kt => kytIds.Contains(kt.KytId))
-            .OrderBy(kt => kt.KytId)
-            .ThenBy(kt => kt.Technician.Name)
-            .ThenBy(kt => kt.TechnicianId)
-            .Select(kt => new
-            {
-                kt.KytId,
-                TechnicianName = kt.Technician.Name
-            })
+        var technicianRows = await (
+                from k in baseQuery
+                join kt in context.KYTReportTechnicians.AsNoTracking() on k.KytId equals kt.KytId
+                orderby kt.KytId, kt.Technician.Name, kt.TechnicianId
+                select new { kt.KytId, TechnicianName = kt.Technician.Name })
             .ToListAsync(cancellationToken);
 
         var techniciansByKytId = new Dictionary<int, List<string?>>(candidates.Count);
@@ -81,5 +54,29 @@ public sealed class MaintenanceExportRepository(AppDbContext context) : IMainten
         }
 
         return candidates;
+    }
+
+    private IQueryable<KYTReport> BuildBaseQuery(int departmentId, DateTime? fromUtc, DateTime? toUtcExclusive)
+    {
+        var query = context.KYTReports
+            .AsNoTracking()
+            .Where(k => k.ApprovalStatus == true)
+            .Where(k => k.ReviewedById != null)
+            .Where(k => k.RepairSchedule.ApprovalStatus == true)
+            .Where(k => k.RepairSchedule.DamageReport.Status == true)
+            .Where(k => k.RepairSchedule.DamageReport.DepartmentId == departmentId)
+            .Where(k => k.KYTReportTechnicians.Any());
+
+        if (fromUtc.HasValue)
+        {
+            query = query.Where(k => k.RepairSchedule.DamageReport.ReportedAt >= fromUtc.Value);
+        }
+
+        if (toUtcExclusive.HasValue)
+        {
+            query = query.Where(k => k.RepairSchedule.DamageReport.ReportedAt < toUtcExclusive.Value);
+        }
+
+        return query;
     }
 }

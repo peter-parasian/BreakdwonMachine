@@ -17,7 +17,8 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
 
         builder.Property(n => n.Type)
             .IsRequired()
-            .HasMaxLength(50);
+            .HasMaxLength(50)
+            .IsUnicode(false);
 
         builder.Property(n => n.Title)
             .IsRequired()
@@ -29,7 +30,8 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
 
         builder.Property(n => n.ReferenceType)
             .IsRequired()
-            .HasMaxLength(50);
+            .HasMaxLength(50)
+            .IsUnicode(false);
 
         builder.Property(n => n.ReferenceId)
             .IsRequired();
@@ -46,9 +48,8 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
         builder.HasIndex(n => new { n.RecipientUserId, n.Type, n.ReferenceId })
             .IsUnique();
 
-        builder.HasIndex(n => new { n.RecipientUserId, n.CreatedAt });
-
-        builder.HasIndex(n => new { n.RecipientUserId, n.IsRead, n.CreatedAt });
+        builder.HasIndex(n => new { n.RecipientUserId, n.CreatedAt })
+            .IncludeProperties(n => n.IsRead);
 
         builder.HasIndex(n => new { n.RecipientUserId, n.CreatedAt }, "IX_Notifications_RecipientUserId_CreatedAt_Unread")
             .HasFilter("[IsRead] = 0");
