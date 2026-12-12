@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace BreakdwonMachine.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class BreakdownMigration : Migration
+    public partial class UpdateSchema : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -356,6 +356,12 @@ namespace BreakdwonMachine.Data.Migrations
                 table: "DamageReports",
                 columns: new[] { "department_id", "reported_at" })
                 .Annotation("SqlServer:Include", new[] { "status", "line_id" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DamageReports_department_id_reported_by_reported_at",
+                table: "DamageReports",
+                columns: new[] { "department_id", "reported_by", "reported_at" })
+                .Annotation("SqlServer:Include", new[] { "line_id", "status" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_DamageReports_line_id",

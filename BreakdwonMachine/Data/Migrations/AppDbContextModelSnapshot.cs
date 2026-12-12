@@ -81,6 +81,10 @@ namespace BreakdwonMachine.Data.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DepartmentId", "LineId", "ReportedAt"), new[] { "Status" });
 
+                    b.HasIndex("DepartmentId", "ReportedById", "ReportedAt");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DepartmentId", "ReportedById", "ReportedAt"), new[] { "LineId", "Status" });
+
                     b.HasIndex(new[] { "MachineId" }, "IX_DamageReports_machine_id_Open")
                         .HasFilter("[status] IS NULL");
 

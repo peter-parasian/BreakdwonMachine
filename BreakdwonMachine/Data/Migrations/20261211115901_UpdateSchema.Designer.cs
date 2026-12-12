@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace BreakdwonMachine.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261207134935_BreakdownMigration")]
-    partial class BreakdownMigration
+    [Migration("20261211115901_UpdateSchema")]
+    partial class UpdateSchema
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -83,6 +83,10 @@ namespace BreakdwonMachine.Data.Migrations
                     b.HasIndex("DepartmentId", "LineId", "ReportedAt");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DepartmentId", "LineId", "ReportedAt"), new[] { "Status" });
+
+                    b.HasIndex("DepartmentId", "ReportedById", "ReportedAt");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DepartmentId", "ReportedById", "ReportedAt"), new[] { "LineId", "Status" });
 
                     b.HasIndex(new[] { "MachineId" }, "IX_DamageReports_machine_id_Open")
                         .HasFilter("[status] IS NULL");

@@ -140,6 +140,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDashboardRepository, DashboardRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IMaintenanceExportRepository, MaintenanceExportRepository>();
+        services.AddScoped<IDamageReportTrackingRepository, DamageReportTrackingRepository>();
 
         services.AddScoped<IDepartmentService, DepartmentService>();
         services.AddScoped<ILineService, LineService>();
@@ -153,6 +154,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IMaintenanceExportService, MaintenanceExportService>();
+        services.AddScoped<IDamageReportTrackingService, DamageReportTrackingService>();
 
         services.AddResponseCompression(options =>
         {
